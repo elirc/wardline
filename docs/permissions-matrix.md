@@ -1,0 +1,184 @@
+# Permissions matrix
+
+Status: proposed.
+
+This page is the specification. The code holds the same table in `packages/permissions`, and
+a test reads the tables below and fails if the two differ. A second test calls the API as
+each role. Change this page and the code in the same pull request.
+
+## Roles
+
+| Column | Role | Held where |
+| --- | --- | --- |
+| PHY | Physician | Per clinic |
+| NUR | Nurse | Per clinic |
+| FD | Front desk | Per clinic |
+| BIL | Billing | Per clinic |
+| CA | Clinic admin | Per clinic |
+| SA | System admin | Wardline's own operations staff. They open a session in one clinic group at a time |
+| PAT | Patient | Their own portal account |
+
+A person can hold several roles, at one clinic or at different ones. At each clinic they may
+do whatever any of their roles there allows. A role at one clinic gives nothing at another.
+
+## Cells
+
+| Cell | Meaning |
+| --- | --- |
+| `clinic` | At clinics where the person holds this role. For patient data: patients registered at such a clinic |
+| `group` | Anywhere in the clinic group |
+| `own` | A patient's own record, or a row the staff member created |
+| `-` | Refused |
+
+**Break-glass** is `yes` where a physician or nurse can reach beyond `clinic` with an open
+break-glass grant. See [the rules below](#break-glass).
+
+## Patient record
+
+Reading is split into field groups. The API leaves out groups the role may not read and lists
+their names in `withheld`.
+
+| Permission | PHY | NUR | FD | BIL | CA | SA | PAT | Break-glass |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `patient:search` | group | group | group | clinic | clinic | - | - | no |
+| `patient:create` | - | - | clinic | - | - | - | - | no |
+| `patient:read` | clinic | clinic | clinic | clinic | clinic | - | own | yes |
+| `patient:update` | - | - | clinic | - | - | - | - | no |
+| `patient:restrict` | - | - | - | - | clinic | - | - | no |
+| `patient.contact:read` | clinic | clinic | clinic | clinic | clinic | - | own | yes |
+| `patient.contact:update` | - | - | clinic | - | - | - | own | no |
+| `patient.demographics:read` | clinic | clinic | clinic | - | - | - | own | yes |
+| `patient.demographics:update` | - | clinic | clinic | - | - | - | - | no |
+| `patient.insurance:read` | - | - | clinic | clinic | - | - | own | no |
+| `patient.insurance:update` | - | - | clinic | clinic | - | - | - | no |
+| `patient.allergies:read` | clinic | clinic | - | - | - | - | - | yes |
+| `patient.allergies:update` | clinic | clinic | - | - | - | - | - | no |
+| `patient.history:read` | clinic | clinic | clinic | clinic | clinic | - | - | yes |
+
+- `patient:read` covers name, date of birth, record number and status. Demographics are sex
+  and preferred language.
+- `patient:search` returns name, date of birth, record number and clinic names only. It spans
+  the group for three roles so that the front desk does not register someone twice, and so
+  that a clinician can find a patient before using break-glass.
+- `patient.history:read` shows past versions, limited to the field groups the person may read.
+
+## Visits and notes
+
+| Permission | PHY | NUR | FD | BIL | CA | SA | PAT | Break-glass |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `visit:read` | clinic | clinic | clinic | clinic | clinic | - | own | yes |
+| `visit:open` | clinic | clinic | - | - | - | - | - | no |
+| `visit:complete` | clinic | - | - | - | - | - | - | no |
+| `visit-note:read` | clinic | clinic | - | - | - | - | - | yes |
+| `visit-note:create` | clinic | clinic | - | - | - | - | - | no |
+| `visit-note:update` | own | own | - | - | - | - | - | no |
+| `visit-note:sign` | own | own | - | - | - | - | - | no |
+| `attachment:read` | clinic | clinic | - | - | - | - | - | yes |
+| `attachment:create` | clinic | clinic | - | - | - | - | - | no |
+| `attachment:void` | own | own | - | - | - | - | - | no |
+
+- `visit:read` covers the date, clinic, provider, status and service codes. Note text always
+  needs `visit-note:read`.
+- A signed note cannot change. Its author adds a new note that amends it.
+
+## Orders and results
+
+| Permission | PHY | NUR | FD | BIL | CA | SA | PAT | Break-glass |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `order:read` | clinic | clinic | - | - | - | - | - | yes |
+| `order:draft` | clinic | clinic | - | - | - | - | - | no |
+| `order:sign` | clinic | - | - | - | - | - | - | no |
+| `order:cancel` | clinic | - | - | - | - | - | - | no |
+| `lab-result:read` | clinic | clinic | - | - | - | - | own | yes |
+| `lab-result:release` | clinic | - | - | - | - | - | - | no |
+
+- Patients see a result only after a physician releases it.
+
+## Scheduling
+
+| Permission | PHY | NUR | FD | BIL | CA | SA | PAT | Break-glass |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `availability:read` | clinic | clinic | clinic | - | clinic | - | group | no |
+| `availability:update` | own | - | - | - | clinic | - | - | no |
+| `appointment:read` | clinic | clinic | clinic | clinic | clinic | - | own | no |
+| `appointment:book` | clinic | clinic | clinic | - | - | - | own | no |
+| `appointment:reschedule` | clinic | clinic | clinic | - | - | - | own | no |
+| `appointment:cancel` | clinic | clinic | clinic | - | - | - | own | no |
+| `appointment:check-in` | - | clinic | clinic | - | - | - | - | no |
+| `waitlist:manage` | - | clinic | clinic | - | - | - | own | no |
+
+- Patients see open slots, not a provider's full calendar, and can book only the appointment
+  types marked as bookable online.
+
+## Billing
+
+| Permission | PHY | NUR | FD | BIL | CA | SA | PAT | Break-glass |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `charge:read` | - | - | - | clinic | clinic | - | - | no |
+| `charge:update` | - | - | - | clinic | - | - | - | no |
+| `claim:read` | - | - | - | clinic | clinic | - | - | no |
+| `claim:submit` | - | - | - | clinic | - | - | - | no |
+| `statement:read` | - | - | clinic | clinic | clinic | - | own | no |
+| `statement:issue` | - | - | - | clinic | - | - | - | no |
+| `payment:take` | - | - | clinic | clinic | - | - | own | no |
+| `payment:refund` | - | - | - | clinic | - | - | - | no |
+
+## Messages, privacy and audit
+
+| Permission | PHY | NUR | FD | BIL | CA | SA | PAT | Break-glass |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `message:read` | clinic | clinic | - | - | - | - | own | no |
+| `message:send` | clinic | clinic | - | - | - | - | own | no |
+| `consent:read` | clinic | clinic | clinic | - | clinic | - | own | yes |
+| `consent:record` | - | clinic | clinic | - | - | - | own | no |
+| `break-glass:open` | group | group | - | - | - | - | - | no |
+| `break-glass:review` | - | - | - | - | clinic | - | - | no |
+| `audit-event:search` | - | - | - | - | clinic | group | - | no |
+
+- System admins see patients in the audit log by ID only.
+- Nobody can review their own break-glass grant, whatever roles they hold.
+
+## Administration and reports
+
+| Permission | PHY | NUR | FD | BIL | CA | SA | PAT | Break-glass |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `clinic:read` | group | group | group | group | group | group | group | no |
+| `clinic:update` | - | - | - | - | clinic | group | - | no |
+| `staff:read` | clinic | clinic | clinic | clinic | clinic | group | - | no |
+| `staff:manage` | - | - | - | - | clinic | group | - | no |
+| `service-client:manage` | - | - | - | - | - | group | - | no |
+| `partner-connection:manage` | - | - | - | - | - | group | - | no |
+| `report.operations:read` | - | - | - | - | clinic | - | - | no |
+| `report.claims-ageing:read` | - | - | - | clinic | clinic | - | - | no |
+
+- Nobody can change their own roles.
+- Operations reports are clinic utilisation and no-show rates. Reports contain counts and
+  totals, never patient names.
+
+## Break-glass
+
+Break-glass is for a clinician who needs a record they cannot normally open. It covers
+patients registered only at other clinics in the group, and patients marked as restricted.
+
+1. The physician or nurse picks a reason and writes an explanation of at least 20 characters.
+2. A grant opens for one patient and one account, and ends after 60 minutes.
+3. While it is open, the rows marked `yes` above work for that patient. It allows reading
+   only. It never reaches another clinic group.
+4. Every read under the grant is audited with the grant's ID.
+5. Admins at the patient's clinics are notified at once, and one of them must review the grant.
+
+Two situations change the `clinic` rule for clinicians:
+
+- **Sharing consent.** If the patient agreed to share their record across the group,
+  physicians and nurses at any clinic in the group can read it without break-glass.
+- **Restricted patients.** Only physicians and nurses on the patient's care team keep access
+  to notes, attachments, allergies, orders and results. The clinic admin who restricts the
+  record names that team. Other clinicians need break-glass, even with sharing consent.
+
+## Callers that are not people
+
+| Caller | How it proves itself | What it may do |
+| --- | --- | --- |
+| Partner systems | Signed webhook | Update the order or claim that Wardline sent them |
+| Service clients | API key, stored hashed | Only `availability:read`, `clinic:read` and the `report.*` permissions |
+| Worker jobs | Run inside the system | Act as `system`, and appear that way in the audit log |
