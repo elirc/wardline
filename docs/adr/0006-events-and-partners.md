@@ -1,6 +1,6 @@
 # 6. Transactional outbox, idempotent consumers, signed webhooks
 
-Status: proposed
+Status: accepted
 
 ## Context
 

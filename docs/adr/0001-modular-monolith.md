@@ -1,6 +1,6 @@
 # 1. One API and one worker, split into modules
 
-Status: proposed
+Status: accepted
 
 ## Context
 

@@ -1,6 +1,6 @@
 # Data model
 
-Status: proposed. Once it exists, the Prisma schema in `packages/db` is the source of truth.
+Status: accepted. Once it exists, the Prisma schema in `packages/db` is the source of truth.
 This page explains the shape and the rules, and does not list every column.
 
 ## Conventions

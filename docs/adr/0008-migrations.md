@@ -1,6 +1,6 @@
 # 8. Expand, migrate, contract
 
-Status: proposed
+Status: accepted
 
 ## Context
 

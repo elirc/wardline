@@ -1,6 +1,6 @@
 # 4. Audit before the response, and time-limited break-glass
 
-Status: proposed
+Status: accepted
 
 ## Context
 

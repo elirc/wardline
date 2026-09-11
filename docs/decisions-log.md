@@ -15,3 +15,4 @@ wrong, add a new entry and leave the old one in place.
 | D8 | Prescription items are free text | Structured drug data would invite dose checks, which are out of scope |
 | D9 | The front desk does not see allergies | The brief left it open. Allergies are clinical, and booking does not need them |
 | D10 | System admins cannot open patient records | They run the platform and have no reason to read a chart |
+| D11 | `main` requires a pull request and passing CI, with required approvals at 0 during the team build and back to 1 at handover | Every pull request is opened from one GitHub account, and GitHub does not let an account approve its own. A different engineer still reviews each one in writing before it is merged |

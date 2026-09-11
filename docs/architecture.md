@@ -1,6 +1,6 @@
 # Architecture
 
-Status: proposed. The reasons behind the main choices are in the [ADRs](adr/README.md).
+Status: accepted. The reasons behind the main choices are in the [ADRs](adr/README.md).
 
 Wardline serves groups of clinics. Staff book appointments, keep patient records, send
 orders and bill for visits. Patients use a separate portal. Two things shape the design
