@@ -1,6 +1,6 @@
 # Domain map
 
-Status: proposed.
+Status: accepted.
 
 Ten domains, each with one owner. An owner is the default reviewer for their domain, keeps
 its tables, and decides what it exposes to others. The people are introduced in the

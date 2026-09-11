@@ -1,6 +1,6 @@
 # Permissions matrix
 
-Status: proposed.
+Status: accepted.
 
 This page is the specification. The code holds the same table in `packages/permissions`, and
 a test reads the tables below and fails if the two differ. A second test calls the API as

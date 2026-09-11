@@ -1,6 +1,6 @@
 # 2. Tenancy in the application and in foreign keys, without row-level security
 
-Status: proposed
+Status: accepted
 
 ## Context
 

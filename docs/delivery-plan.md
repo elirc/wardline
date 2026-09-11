@@ -1,6 +1,6 @@
 # Delivery plan
 
-Status: proposed. Pull request counts are estimates.
+Status: accepted. Pull request counts are estimates.
 
 A foundation comes first, followed by six two-week sprints. Sprint dates are simulated. Pull
 request and review timestamps on GitHub are real.

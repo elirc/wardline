@@ -1,6 +1,6 @@
 # 3. One permission table and field groups
 
-Status: proposed
+Status: accepted
 
 ## Context
 

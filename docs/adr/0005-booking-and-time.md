@@ -1,6 +1,6 @@
 # 5. Lock the provider to book, and keep clinic hours as local time
 
-Status: proposed
+Status: accepted
 
 ## Context
 

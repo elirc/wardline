@@ -1,6 +1,6 @@
 # 7. Server-side sessions, versioned paths, rate limits in Redis
 
-Status: proposed
+Status: accepted
 
 ## Context
 
