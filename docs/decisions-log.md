@@ -1,0 +1,17 @@
+# Decisions log
+
+Smaller calls that did not need an [ADR](adr/README.md), newest last. If one turns out to be
+wrong, add a new entry and leave the old one in place.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D1 | Versions are pinned as listed in [architecture](architecture.md#versions) | The newest TypeScript, NestJS, Prisma and React Router do not work with the rest of the toolchain or with Node 22.16 |
+| D2 | Rebase merges only | A squash on GitHub makes the account that opened the pull request the author, and `git blame` would lose the engineer |
+| D3 | Commit author dates follow the simulated calendar | The history then reads like a project. The README says so |
+| D4 | CI proves that Compose works from a clean clone | The build machine has no Docker, and GitHub's runners do |
+| D5 | `CODEOWNERS` entries point at the repository owner, with the engineer in a comment | Invented handles would be invalid, or would belong to strangers |
+| D6 | Service codes, lab test codes and payers are invented | Real code sets have licences, and invented ones cannot be mistaken for real billing data |
+| D7 | Two web apps instead of one | Patients never download staff code |
+| D8 | Prescription items are free text | Structured drug data would invite dose checks, which are out of scope |
+| D9 | The front desk does not see allergies | The brief left it open. Allergies are clinical, and booking does not need them |
+| D10 | System admins cannot open patient records | They run the platform and have no reason to read a chart |
