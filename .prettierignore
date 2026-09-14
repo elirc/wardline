@@ -1,0 +1,5 @@
+*.md
+pnpm-lock.yaml
+dist
+coverage
+packages/db/src/generated

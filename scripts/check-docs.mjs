@@ -33,7 +33,8 @@ for (const file of files) {
     const [path, anchor] = link.split('#');
     const target = path ? resolve(dirname(file), path) : file;
     if (!existsSync(target)) problems.push(`${name}: broken link ${link}`);
-    else if (anchor && !anchors(target).has(anchor)) problems.push(`${name}: no heading for ${link}`);
+    else if (anchor && !anchors(target).has(anchor))
+      problems.push(`${name}: no heading for ${link}`);
   }
 }
 
@@ -41,11 +42,15 @@ const cells = new Set(['clinic', 'group', 'own', '-']);
 const seen = new Set();
 const matrix = readFileSync(join(root, 'docs/permissions-matrix.md'), 'utf8');
 for (const line of matrix.split('\n').filter((l) => /^\| `[a-z.-]+:[a-z-]+` \|/.test(l))) {
-  const [permission, ...rest] = line.split('|').slice(1, -1).map((cell) => cell.trim());
+  const [permission, ...rest] = line
+    .split('|')
+    .slice(1, -1)
+    .map((cell) => cell.trim());
   const roles = rest.slice(0, -1);
   if (roles.length !== 7) problems.push(`${permission}: expected 7 roles, found ${roles.length}`);
   if (roles.some((cell) => !cells.has(cell))) problems.push(`${permission}: unknown cell value`);
-  if (!['yes', 'no'].includes(rest.at(-1))) problems.push(`${permission}: break-glass must be yes or no`);
+  if (!['yes', 'no'].includes(rest.at(-1)))
+    problems.push(`${permission}: break-glass must be yes or no`);
   if (seen.has(permission)) problems.push(`${permission}: listed twice`);
   seen.add(permission);
 }

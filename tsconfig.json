@@ -1,0 +1,23 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/money"
+    },
+    {
+      "path": "packages/time"
+    },
+    {
+      "path": "packages/config"
+    },
+    {
+      "path": "packages/contracts"
+    },
+    {
+      "path": "packages/events"
+    },
+    {
+      "path": "packages/permissions"
+    }
+  ]
+}
