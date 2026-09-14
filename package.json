@@ -1,0 +1,31 @@
+{
+  "name": "wardline",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22.12 <25"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.tests.json",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "jest --selectProjects unit",
+    "docs:check": "node scripts/check-docs.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@swc/core": "^1.15.0",
+    "@swc/jest": "^0.2.39",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.0.0",
+    "jest": "^30.5.2",
+    "prettier": "^3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}

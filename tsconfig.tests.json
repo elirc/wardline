@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "noEmit": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "allowJs": true,
+    "types": ["node", "jest"]
+  },
+  "include": [
+    "jest.config.js",
+    "scripts/jest/*.ts",
+    "packages/*/src/**/*.spec.ts",
+    "apps/*/src/**/*.spec.ts",
+    "apps/api/test/**/*.ts"
+  ],
+  "exclude": ["**/dist/**", "**/node_modules/**"]
+}

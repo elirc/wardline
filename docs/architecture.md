@@ -202,7 +202,7 @@ CI runs all four on every pull request, and also starts Compose from a clean clo
 | Tool | Version | Why not the newest |
 | --- | --- | --- |
 | Node | 22 LTS | |
-| TypeScript | 5.9 | `ts-jest` and `typescript-eslint` do not accept 7 |
+| TypeScript | 5.9 | `typescript-eslint` does not accept 7 |
 | NestJS | 11 | 12 ships only ES modules, which Jest supports behind an experimental flag |
 | Prisma | 7.10 | 8 needs Node 22.18, and its client package is still on 7 |
 | React Router | 7 | 8 needs Node 22.22 |
