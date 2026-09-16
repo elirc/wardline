@@ -1,0 +1,26 @@
+# Only real accounts work here, so every entry points at the repository owner. The engineer
+# named beside each path is the one to ask. See docs/delivery-plan.md.
+
+*                                      @elirc # Ingrid Solberg
+
+/packages/permissions/                 @elirc # Amira Nasser
+/packages/ui/                          @elirc # Caitlin Byrne
+/packages/time/                        @elirc # Rafael Monteiro
+
+/apps/api/src/modules/identity/        @elirc # Yuki Tanabe
+/apps/api/src/modules/clinics/         @elirc # Yuki Tanabe
+/apps/api/src/modules/privacy/         @elirc # Amira Nasser
+/apps/api/src/modules/patients/        @elirc # Deepa Krishnan
+/apps/api/src/modules/visits/          @elirc # Deepa Krishnan
+/apps/api/src/modules/scheduling/      @elirc # Rafael Monteiro
+/apps/api/src/modules/orders/          @elirc # Marcus Feld
+/apps/api/src/modules/billing/         @elirc # Oluwaseun Adeyemi
+/apps/api/src/modules/portal/          @elirc # Tomás Herrera
+/apps/api/src/modules/notifications/   @elirc # Tomás Herrera
+/apps/api/src/modules/reporting/       @elirc # Lena Brandt
+
+/apps/staff-web/                       @elirc # Caitlin Byrne
+/apps/portal-web/                      @elirc # Tomás Herrera
+/apps/mock-partners/                   @elirc # Ingrid Solberg
+
+/docs/permissions-matrix.md            @elirc # Amira Nasser
