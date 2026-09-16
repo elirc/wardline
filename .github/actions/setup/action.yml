@@ -1,5 +1,5 @@
 name: Set up the workspace
-description: Installs Node, pnpm and dependencies
+description: Installs Node, pnpm and dependencies, and generates the Prisma client
 runs:
   using: composite
   steps:
@@ -9,4 +9,4 @@ runs:
         node-version-file: .nvmrc
         cache: pnpm
     - shell: bash
-      run: pnpm install --frozen-lockfile
+      run: pnpm install --frozen-lockfile && pnpm db:generate

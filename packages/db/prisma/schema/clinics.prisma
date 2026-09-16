@@ -1,0 +1,105 @@
+enum ClinicStatus {
+  active
+  closed
+
+  @@map("clinic_status")
+}
+
+enum StaffStatus {
+  active
+  left
+
+  @@map("staff_status")
+}
+
+enum StaffRole {
+  physician
+  nurse
+  front_desk
+  billing
+  clinic_admin
+
+  @@map("staff_role")
+}
+
+/// The tenant: an organisation that runs one or more clinics.
+model ClinicGroup {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// Part of the sign-in address, such as "north-shore".
+  slug      String   @unique
+  name      String
+  currency  String   @default("USD") @db.Char(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  clinics        Clinic[]
+  accounts       Account[]
+  serviceClients ServiceClient[]
+  featureFlags   FeatureFlag[]
+
+  @@map("clinic_groups")
+}
+
+model Clinic {
+  id            String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String       @map("clinic_group_id") @db.Uuid
+  name          String
+  /// IANA name, such as "America/Chicago".
+  timeZone      String       @map("time_zone")
+  phone         String?
+  addressLine   String?      @map("address_line")
+  city          String?
+  region        String?
+  postalCode    String?      @map("postal_code")
+  status        ClinicStatus @default(active)
+  version       Int          @default(1)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  clinicGroup ClinicGroup       @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
+  assignments StaffAssignment[]
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, name])
+  @@map("clinics")
+}
+
+model StaffMember {
+  id            String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String      @map("clinic_group_id") @db.Uuid
+  accountId     String      @map("account_id") @db.Uuid
+  givenName     String      @map("given_name")
+  familyName    String      @map("family_name")
+  /// How the person is addressed on screens, such as "Dr Hale".
+  displayName   String      @map("display_name")
+  status        StaffStatus @default(active)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  account     Account           @relation(fields: [clinicGroupId, accountId], references: [clinicGroupId, id], onDelete: Restrict)
+  assignments StaffAssignment[]
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, accountId])
+  @@map("staff_members")
+}
+
+/// One role that one person holds at one clinic.
+model StaffAssignment {
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String    @map("clinic_group_id") @db.Uuid
+  staffMemberId String    @map("staff_member_id") @db.Uuid
+  clinicId      String    @map("clinic_id") @db.Uuid
+  role          StaffRole
+  startsOn      DateTime  @map("starts_on") @db.Date
+  /// The last day the role applies. Empty while it is open-ended.
+  endsOn        DateTime? @map("ends_on") @db.Date
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  staffMember StaffMember @relation(fields: [clinicGroupId, staffMemberId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic      Clinic      @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, staffMemberId, clinicId, role])
+  @@index([clinicGroupId, clinicId])
+  @@map("staff_assignments")
+}

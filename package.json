@@ -6,13 +6,17 @@
     "node": ">=22.12 <25"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "pnpm db:generate && tsc -b",
     "typecheck": "tsc -b && tsc -p tsconfig.tests.json",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "jest --selectProjects unit",
-    "docs:check": "node scripts/check-docs.mjs"
+    "test:integration": "jest --selectProjects integration",
+    "docs:check": "node scripts/check-docs.mjs",
+    "db:generate": "pnpm --filter @wardline/db run generate",
+    "db:migrate": "pnpm --filter @wardline/db run migrate",
+    "db:deploy": "pnpm --filter @wardline/db run deploy"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

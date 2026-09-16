@@ -1,0 +1,108 @@
+enum AccountKind {
+  staff
+  patient
+  /// Wardline's own operations staff, who are system admins.
+  operator
+
+  @@map("account_kind")
+}
+
+enum AccountStatus {
+  invited
+  active
+  disabled
+
+  @@map("account_status")
+}
+
+model Account {
+  id             String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId  String        @map("clinic_group_id") @db.Uuid
+  kind           AccountKind
+  /// Always lower case. The database checks it.
+  email          String
+  passwordHash   String?       @map("password_hash")
+  status         AccountStatus @default(invited)
+  failedAttempts Int           @default(0) @map("failed_attempts")
+  lockedUntil    DateTime?     @map("locked_until") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  clinicGroup    ClinicGroup     @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
+  staffMember    StaffMember?
+  sessions       Session[]
+  mfaFactor      MfaFactor?
+  passwordResets PasswordReset[]
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, email])
+  @@map("accounts")
+}
+
+model Session {
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// The group being worked in. For an operator it differs from the account's own group.
+  clinicGroupId String    @map("clinic_group_id") @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  /// SHA-256 of the token. The token itself exists only in the cookie.
+  tokenHash     String    @unique @map("token_hash")
+  mfaVerifiedAt DateTime? @map("mfa_verified_at") @db.Timestamptz(3)
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// The mock second step. Codes are sent to the local mail viewer.
+model MfaFactor {
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String    @map("clinic_group_id") @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  codeHash      String?   @map("code_hash")
+  codeExpiresAt DateTime? @map("code_expires_at") @db.Timestamptz(3)
+  attemptsLeft  Int       @default(0) @map("attempts_left")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [clinicGroupId, accountId], references: [clinicGroupId, id], onDelete: Cascade)
+
+  @@unique([clinicGroupId, accountId])
+  @@map("mfa_factors")
+}
+
+model PasswordReset {
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String    @map("clinic_group_id") @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  tokenHash     String    @unique @map("token_hash")
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt        DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [clinicGroupId, accountId], references: [clinicGroupId, id], onDelete: Cascade)
+
+  @@index([clinicGroupId, accountId])
+  @@map("password_resets")
+}
+
+/// An internal service that calls the API with a key.
+model ServiceClient {
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String    @map("clinic_group_id") @db.Uuid
+  name          String
+  keyHash       String    @unique @map("key_hash")
+  permissions   String[]
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
+  lastUsedAt    DateTime? @map("last_used_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  clinicGroup ClinicGroup @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, name])
+  @@map("service_clients")
+}

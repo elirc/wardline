@@ -18,6 +18,15 @@
     },
     {
       "path": "packages/permissions"
+    },
+    {
+      "path": "packages/db"
+    },
+    {
+      "path": "packages/testing"
+    },
+    {
+      "path": "apps/api"
     }
   ]
 }

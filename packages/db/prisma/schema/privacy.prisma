@@ -1,0 +1,39 @@
+enum AuditOutcome {
+  allowed
+  denied
+
+  @@map("audit_outcome")
+}
+
+/// Who did what to whose record. Rows are only ever added. See ADR 4.
+///
+/// The table is partitioned by month, so the key includes the time. IDs of the rows it talks
+/// about are not foreign keys: an audit row must outlive whatever it describes.
+model AuditEvent {
+  id                String       @default(dbgenerated("uuidv7()")) @db.Uuid
+  occurredAt        DateTime     @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  clinicGroupId     String       @map("clinic_group_id") @db.Uuid
+  /// Empty when the system acted by itself.
+  actorAccountId    String?      @map("actor_account_id") @db.Uuid
+  actorKind         String       @map("actor_kind")
+  actorRoles        String[]     @default([]) @map("actor_roles")
+  sessionId         String?      @map("session_id") @db.Uuid
+  clinicId          String?      @map("clinic_id") @db.Uuid
+  patientId         String?      @map("patient_id") @db.Uuid
+  /// A permission name, such as "patient:read".
+  action            String
+  resourceType      String       @map("resource_type")
+  resourceId        String?      @map("resource_id") @db.Uuid
+  /// Every row a search or a list returned.
+  resourceIds       String[]     @default([]) @map("resource_ids") @db.Uuid
+  /// Names of the field groups shown or changed. Never their values.
+  fieldGroups       String[]     @default([]) @map("field_groups")
+  breakGlassGrantId String?      @map("break_glass_grant_id") @db.Uuid
+  outcome           AuditOutcome @default(allowed)
+  requestId         String?      @map("request_id")
+
+  @@id([id, occurredAt])
+  @@index([clinicGroupId, patientId, occurredAt(sort: Desc)])
+  @@index([clinicGroupId, actorAccountId, occurredAt(sort: Desc)])
+  @@map("audit_events")
+}
