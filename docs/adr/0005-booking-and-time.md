@@ -27,8 +27,9 @@ For time:
 - Appointments are stored as UTC moments.
 - Availability is stored as weekday and local time, and `packages/time` turns it into moments
   for a given date in the clinic's zone.
-- When clocks go forward, slots inside the missing hour are not offered. When they go back,
-  the repeated hour is offered once.
+- When clocks go forward, slots that start in the missing hour or would run into it are not
+  offered. When they go back, the repeated hour is offered once.
+- A day starts at its first midnight, so no moment falls between two days.
 - Reminder times are worked out on the clinic's calendar, not by subtracting 24 hours.
 
 ## Consequences

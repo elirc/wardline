@@ -68,12 +68,19 @@ export function weekdayOf(date: LocalDate): number {
   return utcDate(date).weekday;
 }
 
-/** The first moment of a clinic's day and the first moment of the next. Not always 24 hours. */
+/**
+ * The first moment of a clinic's day and the first moment of the next. Not always 24 hours.
+ * Each day begins exactly where the one before it ended, even where midnight happens twice.
+ */
 export function dayBounds(date: LocalDate, zone: string): { start: Date; end: Date } {
-  zoneOf(zone);
-  utcDate(date);
-  const start = DateTime.fromISO(date, { zone }).startOf('day');
-  return { start: start.toJSDate(), end: start.plus({ days: 1 }).startOf('day').toJSDate() };
+  return { start: startOfDay(date, zone), end: startOfDay(addDays(date, 1), zone) };
+}
+
+function startOfDay(date: LocalDate, zone: string): Date {
+  // Some zones skip midnight when clocks go forward. The day then starts right after the gap.
+  return (
+    toInstant(date, '00:00', zone) ?? DateTime.fromISO(date, { zone }).startOf('day').toJSDate()
+  );
 }
 
 export interface Slot {
@@ -81,7 +88,10 @@ export interface Slot {
   endsAt: Date;
 }
 
-/** Cuts one availability block into slots that fit inside it, skipping hours that do not exist. */
+/**
+ * Cuts one availability block into slots that fit inside it. Leaves out slots that start in an
+ * hour the clocks skip, or that would run into one.
+ */
 export function slotsInBlock(block: {
   date: LocalDate;
   zone: string;
@@ -92,16 +102,17 @@ export function slotsInBlock(block: {
 }): Slot[] {
   const step = block.stepMinutes ?? block.durationMinutes;
   if (block.durationMinutes <= 0 || step <= 0) throw new RangeError('Slots need a length');
+  const iana = zoneOf(block.zone);
   const last = minutesOf(block.endsLocal) - block.durationMinutes;
   const slots: Slot[] = [];
   for (let minute = minutesOf(block.startsLocal); minute <= last; minute += step) {
     const time = `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
     const startsAt = toInstant(block.date, time, block.zone);
     if (!startsAt) continue;
-    slots.push({
-      startsAt,
-      endsAt: new Date(startsAt.getTime() + block.durationMinutes * 60_000),
-    });
+    const endsAt = new Date(startsAt.getTime() + block.durationMinutes * 60_000);
+    // Just before the end, so a slot that finishes exactly when the clocks change still counts.
+    const clocksWentForward = iana.offset(endsAt.getTime() - 1) > iana.offset(startsAt.getTime());
+    if (!clocksWentForward) slots.push({ startsAt, endsAt });
   }
   return slots;
 }
