@@ -13,7 +13,7 @@ This page explains the shape and the rules, and does not list every column.
 | Moments | `timestamptz`, stored in UTC |
 | Dates | `date`, for birth dates, due dates and validity periods |
 | Clinic hours | `time` plus the clinic's IANA zone |
-| Money | Whole cents in `integer` columns. Each group has one currency |
+| Money | Whole cents in `integer` columns. Each group has one currency, with two decimals |
 | Status | PostgreSQL enums, changed only by the owning service |
 | Concurrent edits | `version integer` on rows that people edit. An outdated version gets a 409 |
 | Names | Plural `snake_case` tables, `camelCase` in Prisma |

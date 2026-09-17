@@ -38,4 +38,8 @@ describe('money', () => {
     expect(formatCents(125005)).toBe('$1,250.05');
     expect(formatCents(-500)).toBe('-$5.00');
   });
+
+  it.each(['JPY', 'KWD'])('refuses %s, which does not have two decimals', (currency) => {
+    expect(() => formatCents(500, currency)).toThrow(RangeError);
+  });
 });

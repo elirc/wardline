@@ -1,4 +1,7 @@
-/** An amount in the smallest unit of the clinic group's currency. Always a whole number. */
+/**
+ * An amount in hundredths of the clinic group's currency. Always a whole number. Only currencies
+ * with two decimals are supported, so not yen or dinars.
+ */
 export type Cents = number;
 
 export function assertCents(value: number): Cents {
@@ -39,9 +42,11 @@ export function allocateCents(total: Cents, weights: readonly number[]): Cents[]
 }
 
 export function formatCents(amount: Cents, currency = 'USD', locale = 'en-US'): string {
-  return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(
-    assertCents(amount) / 100,
-  );
+  const format = new Intl.NumberFormat(locale, { style: 'currency', currency });
+  if (format.resolvedOptions().maximumFractionDigits !== 2) {
+    throw new RangeError(`Only currencies with two decimals are supported, not ${currency}`);
+  }
+  return format.format(assertCents(amount) / 100);
 }
 
 /** Reads what someone typed into an amount field, such as "1,250.5". Returns null if unclear. */
