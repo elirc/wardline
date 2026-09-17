@@ -119,3 +119,4 @@ export const SERVICE_CLIENT_PERMISSIONS = [
   'report.operations:read',
   'report.claims-ageing:read',
 ] as const satisfies readonly Permission[];
+export type ServiceClientPermission = (typeof SERVICE_CLIENT_PERMISSIONS)[number];
