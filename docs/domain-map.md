@@ -28,11 +28,17 @@ flowchart TB
   visits -- opens from an appointment --> scheduling
   visits --> patients
   orders -- belongs to a visit --> visits
+  orders --> patients
   portal -- reads through services --> scheduling
+  portal --> patients
+  portal --> visits
   portal --> orders
   portal --> billing
   visits -.->|visit.completed| billing
   billing -- insurance details --> patients
+  billing -- what the visit was for --> visits
+  notifications -- how to reach the patient --> patients
+  notifications -- is it still booked --> scheduling
   scheduling -.->|appointment events| notifications
   orders -.->|result.released| notifications
   billing -.->|claim and statement events| notifications

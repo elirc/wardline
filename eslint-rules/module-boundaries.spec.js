@@ -1,4 +1,7 @@
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 const { RuleTester } = require('eslint');
+const { parser } = require('typescript-eslint');
 const rule = require('./module-boundaries');
 
 const tester = new RuleTester({ languageOptions: { sourceType: 'module', ecmaVersion: 2023 } });
@@ -13,6 +16,22 @@ tester.run('module-boundaries', rule, {
     { code: "import { x } from './modules/billing';", filename: '/repo/apps/api/src/app.ts' },
   ],
   invalid: [
+    {
+      code: "import { x } from '../billing/claims.repository';",
+      filename: at('patients/search.sql.ts'),
+      errors: [{ messageId: 'internal' }, { messageId: 'direction' }],
+    },
+    {
+      code: "const claims = import('../billing/claims.repository');",
+      filename: at('reporting/a.ts'),
+      errors: [{ messageId: 'internal' }, { messageId: 'direction' }],
+    },
+    {
+      code: "type Claim = import('../billing/claims.repository').Claim;",
+      filename: at('portal/a.ts'),
+      languageOptions: { parser },
+      errors: [{ messageId: 'internal' }],
+    },
     {
       code: "import { x } from '../patients/patients.repository';",
       filename: at('scheduling/a.ts'),
@@ -34,4 +53,20 @@ tester.run('module-boundaries', rule, {
       errors: [{ messageId: 'unknown' }],
     },
   ],
+});
+
+describe('MAY_CALL', () => {
+  const map = readFileSync(join(__dirname, '../docs/domain-map.md'), 'utf8');
+  const arrows = [...map.matchAll(/^ +(\w+) --(?: .+ --)?> (\w+)$/gm)].map(([, from, to]) => [
+    from,
+    to,
+  ]);
+
+  it('allows exactly the calls that the domain map draws', () => {
+    const drawn = arrows.map(([from, to]) => `${from} calls ${to}`);
+    const allowed = Object.entries(rule.MAY_CALL).flatMap(([from, names]) =>
+      names.filter((to) => !rule.FOUNDATION.includes(to)).map((to) => `${from} calls ${to}`),
+    );
+    expect(allowed.sort()).toEqual(drawn.sort());
+  });
 });

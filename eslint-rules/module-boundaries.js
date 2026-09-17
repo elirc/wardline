@@ -1,5 +1,5 @@
 // Enforces ADR 1: a domain module is used only through its index file, and only by the
-// modules the domain map allows. Keep MAY_CALL in step with docs/domain-map.md.
+// modules the domain map allows. A test keeps MAY_CALL in step with docs/domain-map.md.
 const { posix } = require('node:path');
 
 const FOUNDATION = ['identity', 'clinics', 'privacy'];
@@ -62,6 +62,11 @@ module.exports = {
       ImportDeclaration: check,
       ExportNamedDeclaration: check,
       ExportAllDeclaration: check,
+      ImportExpression: check,
+      TSImportType: check,
     };
   },
 };
+
+module.exports.FOUNDATION = FOUNDATION;
+module.exports.MAY_CALL = MAY_CALL;

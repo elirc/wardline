@@ -27,8 +27,12 @@ export default tseslint.config(
   },
   {
     files: ['apps/api/src/**/*.ts'],
+    rules: { 'wardline/module-boundaries': 'error' },
+  },
+  {
+    files: ['apps/api/src/**/*.ts'],
     ignores: ['**/*.sql.ts'],
-    rules: { 'wardline/module-boundaries': 'error', 'no-restricted-syntax': ['error', rawSql] },
+    rules: { 'no-restricted-syntax': ['error', rawSql] },
   },
   {
     files: ['scripts/**', 'packages/db/seed/**', 'e2e/**', '**/*.config.*'],
