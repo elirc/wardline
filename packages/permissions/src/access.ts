@@ -1,4 +1,11 @@
-import { POLICY, type Permission, type Role, type StaffRole } from './policy';
+import {
+  POLICY,
+  SERVICE_CLIENT_PERMISSIONS,
+  type Permission,
+  type Role,
+  type ServiceClientPermission,
+  type StaffRole,
+} from './policy';
 
 export interface ClinicRole {
   clinicId: string;
@@ -10,7 +17,7 @@ export type Subject =
   | { kind: 'staff'; clinicRoles: readonly ClinicRole[] }
   | { kind: 'operator' }
   | { kind: 'patient' }
-  | { kind: 'service'; permissions: readonly Permission[] };
+  | { kind: 'service'; permissions: readonly ServiceClientPermission[] };
 
 /** How far a permission reaches for one subject. */
 export interface Grant {
@@ -28,6 +35,10 @@ function reachOf(role: Role, permission: Permission) {
   return POLICY[permission].reach[role];
 }
 
+function isForKeys(permission: Permission): permission is ServiceClientPermission {
+  return (SERVICE_CLIENT_PERMISSIONS as readonly Permission[]).includes(permission);
+}
+
 /** What a subject may do with a permission. Whatever the policy does not list is refused. */
 export function grantFor(subject: Subject, permission: Permission): Grant {
   switch (subject.kind) {
@@ -38,7 +49,11 @@ export function grantFor(subject: Subject, permission: Permission): Grant {
       return { ...NOTHING, group: reach === 'group', own: reach === 'own' };
     }
     case 'service':
-      return { ...NOTHING, group: subject.permissions.includes(permission) };
+      // Checked here too, so one bad row in service_clients cannot open patient records.
+      return {
+        ...NOTHING,
+        group: isForKeys(permission) && subject.permissions.includes(permission),
+      };
     case 'staff': {
       const clinicIds = new Set<string>();
       const ownClinicIds = new Set<string>();

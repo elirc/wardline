@@ -1,6 +1,6 @@
 import { canAnywhere, canAtClinic, grantFor, type Subject } from './access';
 import { pickFieldGroups } from './fields';
-import { PERMISSIONS } from './policy';
+import { PERMISSIONS, type ServiceClientPermission } from './policy';
 
 const NORTH = 'north';
 const SOUTH = 'south';
@@ -63,6 +63,13 @@ describe('access', () => {
     const client: Subject = { kind: 'service', permissions: ['clinic:read'] };
     expect(canAnywhere(client, 'clinic:read')).toBe(true);
     expect(canAnywhere(client, 'report.operations:read')).toBe(false);
+  });
+
+  it('ignores a permission that no API key may carry, even when the key lists it', () => {
+    const permissions = ['visit-note:read', 'clinic:read'] as unknown as ServiceClientPermission[];
+    const client: Subject = { kind: 'service', permissions };
+    expect(canAnywhere(client, 'visit-note:read')).toBe(false);
+    expect(canAnywhere(client, 'clinic:read')).toBe(true);
   });
 });
 
