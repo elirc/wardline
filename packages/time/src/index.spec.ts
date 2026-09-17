@@ -52,6 +52,42 @@ describe('clinic time', () => {
     expect(hours('2026-11-01')).toBe(25);
   });
 
+  describe.each(['2026-07-01T12:00:00Z', '2026-12-15T12:00:00Z'])('with the clock at %s', (now) => {
+    beforeEach(() => jest.useFakeTimers({ now: new Date(now) }));
+    afterEach(() => jest.useRealTimers());
+
+    it('starts the day at the first of two midnights', () => {
+      const { start, end } = dayBounds('2026-10-25', 'Atlantic/Azores');
+      expect(iso(start)).toBe('2026-10-25T00:00:00.000Z');
+      expect(iso(end)).toBe('2026-10-26T01:00:00.000Z');
+    });
+
+    it('starts the day after the gap when midnight is skipped', () => {
+      const { start } = dayBounds('2026-04-24', 'Africa/Cairo');
+      expect(localTimeAt(start, 'Africa/Cairo')).toBe('01:00');
+      expect(localTimeAt(new Date(start.getTime() - 1), 'Africa/Cairo')).toBe('23:59');
+    });
+
+    it.each([
+      'Atlantic/Azores',
+      'America/Havana',
+      'Africa/Cairo',
+      'Australia/Lord_Howe',
+      'Pacific/Chatham',
+      CHICAGO,
+    ])('leaves no gap between days in %s', (zone) => {
+      const gaps: string[] = [];
+      for (let date = '2026-01-01'; date < '2027-01-01'; date = addDays(date, 1)) {
+        const today = dayBounds(date, zone);
+        const isToday = localDateAt(today.start, zone) === date;
+        const isNext = localDateAt(today.end, zone) === addDays(date, 1);
+        const joined = iso(today.end) === iso(dayBounds(addDays(date, 1), zone).start);
+        if (!isToday || !isNext || !joined) gaps.push(date);
+      }
+      expect(gaps).toEqual([]);
+    });
+  });
+
   it('counts days on the calendar', () => {
     expect(addDays('2026-02-28', 1)).toBe('2026-03-01');
     expect(addDays('2026-01-01', -1)).toBe('2025-12-31');
@@ -80,5 +116,15 @@ describe('clinic time', () => {
     const night = { zone: CHICAGO, startsLocal: '01:00', endsLocal: '04:00', durationMinutes: 60 };
     expect(slotsInBlock({ ...night, date: '2026-03-08' })).toHaveLength(2);
     expect(slotsInBlock({ ...night, date: '2026-11-01' })).toHaveLength(3);
+  });
+
+  it('leaves out a slot that would run into a skipped hour', () => {
+    const night = { date: '2026-03-08', zone: CHICAGO, startsLocal: '01:30' };
+    const starts = (block: { endsLocal: string; durationMinutes: number }) =>
+      slotsInBlock({ ...night, ...block }).map((slot) => localTimeAt(slot.startsAt, CHICAGO));
+    expect(starts({ endsLocal: '05:00', durationMinutes: 45 })).toEqual(['03:00', '03:45']);
+    expect(starts({ endsLocal: '03:30', durationMinutes: 120 })).toEqual([]);
+    // Ends at the very moment the clocks change, so nothing is lost.
+    expect(starts({ endsLocal: '02:30', durationMinutes: 30 })).toEqual(['01:30']);
   });
 });
