@@ -1,0 +1,70 @@
+import type { Clinic, ClinicGroup, PrismaClient, StaffRole } from '@wardline/db';
+
+let counter = 0;
+const next = () => (counter += 1);
+
+/** Creates rows with sensible defaults. Pass only what the test is about. */
+export function factories(prisma: PrismaClient) {
+  return {
+    async group(data: Partial<Pick<ClinicGroup, 'slug' | 'name'>> = {}) {
+      const n = next();
+      return prisma.clinicGroup.create({
+        data: { slug: `group-${n}`, name: `Group ${n}`, ...data },
+      });
+    },
+
+    async clinic(
+      group: Pick<ClinicGroup, 'id'>,
+      data: Partial<Pick<Clinic, 'name' | 'timeZone' | 'status'>> = {},
+    ) {
+      return prisma.clinic.create({
+        data: {
+          clinicGroupId: group.id,
+          name: `Clinic ${next()}`,
+          timeZone: 'America/Chicago',
+          ...data,
+        },
+      });
+    },
+
+    /** A staff member with an active account and one or more roles. */
+    async staff(
+      group: Pick<ClinicGroup, 'id'>,
+      roles: { clinic: Pick<Clinic, 'id'>; role: StaffRole }[] = [],
+      data: { email?: string; passwordHash?: string; displayName?: string } = {},
+    ) {
+      const n = next();
+      const clinicGroupId = group.id;
+      const account = await prisma.account.create({
+        data: {
+          clinicGroupId,
+          kind: 'staff',
+          status: 'active',
+          email: data.email ?? `staff${n}@example.com`,
+          passwordHash: data.passwordHash ?? null,
+        },
+      });
+      const staffMember = await prisma.staffMember.create({
+        data: {
+          clinicGroupId,
+          accountId: account.id,
+          givenName: 'Test',
+          familyName: `Person ${n}`,
+          displayName: data.displayName ?? `Test Person ${n}`,
+        },
+      });
+      await prisma.staffAssignment.createMany({
+        data: roles.map(({ clinic, role }) => ({
+          clinicGroupId,
+          staffMemberId: staffMember.id,
+          clinicId: clinic.id,
+          role,
+          startsOn: new Date('2026-01-01'),
+        })),
+      });
+      return { account, staffMember };
+    },
+  };
+}
+
+export type Factories = ReturnType<typeof factories>;
