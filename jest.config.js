@@ -27,5 +27,14 @@ module.exports = {
       moduleNameMapper: source,
       transform: typescript,
     },
+    {
+      displayName: 'integration',
+      testMatch: ['<rootDir>/apps/api/test/**/*.spec.ts'],
+      moduleNameMapper: source,
+      transform: typescript,
+      globalSetup: '<rootDir>/packages/testing/global-setup.js',
+      setupFiles: ['<rootDir>/packages/testing/env.js'],
+      setupFilesAfterEnv: ['<rootDir>/packages/testing/after-env.js'],
+    },
   ],
 };
