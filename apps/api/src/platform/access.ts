@@ -1,0 +1,70 @@
+import {
+  applyDecorators,
+  createParamDecorator,
+  Injectable,
+  SetMetadata,
+  type CanActivate,
+  type ExecutionContext,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { canAnywhere, type Permission } from '@wardline/permissions';
+import type { Request } from 'express';
+import { subjectOf, type TenantContext } from './context';
+import { forbidden, unauthenticated } from './problem';
+
+export type RouteAccess =
+  { type: 'public' } | { type: 'signed-in' } | { type: 'permission'; permission: Permission };
+
+export const ROUTE_ACCESS = 'wardline:route-access';
+const access = (value: RouteAccess) => applyDecorators(SetMetadata(ROUTE_ACCESS, value));
+
+/** Anyone may call this route, signed in or not. */
+export const Public = () => access({ type: 'public' });
+/** Any signed-in person may call this route. Only for things about themselves. */
+export const SignedIn = () => access({ type: 'signed-in' });
+/** The caller needs this permission somewhere. The service still checks the row. */
+export const RequirePermission = (permission: Permission) =>
+  access({ type: 'permission', permission });
+
+export type AuthenticatedRequest = Request & { id?: string; tenant?: TenantContext };
+
+/** Works out who is calling. The identity module provides the real one. */
+export abstract class Authenticator {
+  abstract authenticate(request: AuthenticatedRequest): Promise<TenantContext | null>;
+}
+
+/** Runs before every route. A route that does not say who may call it is refused. */
+@Injectable()
+export class AccessGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly authenticator: Authenticator,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const route = this.reflector.getAllAndOverride<RouteAccess | undefined>(ROUTE_ACCESS, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!route) throw forbidden('This route does not declare who may use it');
+    if (route.type === 'public') return true;
+
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const tenant = await this.authenticator.authenticate(request);
+    if (!tenant) throw unauthenticated();
+    request.tenant = tenant;
+
+    if (route.type === 'permission') {
+      const subject = subjectOf(tenant.actor);
+      if (!subject || !canAnywhere(subject, route.permission)) throw forbidden();
+    }
+    return true;
+  }
+}
+
+/** The caller's TenantContext, as a controller argument. */
+export const Ctx = createParamDecorator((_: unknown, context: ExecutionContext): TenantContext => {
+  const { tenant } = context.switchToHttp().getRequest<AuthenticatedRequest>();
+  if (!tenant) throw unauthenticated();
+  return tenant;
+});
