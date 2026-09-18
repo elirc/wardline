@@ -1,0 +1,40 @@
+{
+  "name": "@wardline/api",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "start": "node dist/main.js",
+    "start:worker": "node dist/worker.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.2.15",
+    "@nestjs/core": "^11.2.15",
+    "@nestjs/platform-express": "^11.2.15",
+    "@node-rs/argon2": "^2.0.2",
+    "@wardline/config": "workspace:*",
+    "@wardline/contracts": "workspace:*",
+    "@wardline/db": "workspace:*",
+    "@wardline/events": "workspace:*",
+    "@wardline/money": "workspace:*",
+    "@wardline/permissions": "workspace:*",
+    "@wardline/time": "workspace:*",
+    "bullmq": "^6.9.1",
+    "cookie-parser": "^1.4.7",
+    "ioredis": "^6.2.0",
+    "nestjs-pino": "^5.3.2",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "^11.2.15",
+    "@types/cookie-parser": "^1.4.8",
+    "@types/express": "^5.0.0",
+    "@types/supertest": "^6.0.0",
+    "@wardline/testing": "workspace:*",
+    "supertest": "^7.3.2"
+  }
+}
