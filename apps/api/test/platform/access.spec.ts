@@ -110,8 +110,15 @@ describe('every route in the application', () => {
     expect(undeclared).toEqual([]);
   });
 
-  it('answers the health checks', async () => {
+  it('is live at once, and ready when PostgreSQL and Redis answer', async () => {
     await t.http().get('/health/live').expect(200);
-    await t.http().get('/health/ready').expect(200);
+    const deadline = Date.now() + 20_000;
+    let status = 0;
+    // Redis connects in the background, so the first answer may be "not ready yet".
+    while (status !== 200 && Date.now() < deadline) {
+      status = (await t.http().get('/health/ready')).status;
+      if (status !== 200) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(status).toBe(200);
   });
 });
