@@ -45,11 +45,40 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test
 
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: wardline
+          POSTGRES_PASSWORD: wardline
+        ports: ['5480:5432']
+        options: >-
+          --health-cmd "pg_isready -U wardline" --health-interval 2s --health-retries 30
+      redis:
+        image: redis:8-alpine
+        ports: ['6480:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - name: Migrations and schema describe the same database
+        working-directory: packages/db
+        env:
+          MIGRATE_DATABASE_URL: postgresql://wardline:wardline@127.0.0.1:5480/wardline
+        run: |
+          pnpm exec prisma migrate deploy
+          pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code
+      - run: pnpm test:integration
+
   # Branch protection requires this job only. Add new jobs to `needs`, and the rule on
   # main does not have to change.
   ci:
     if: always()
-    needs: [docs, lint, typecheck, unit]
+    needs: [docs, lint, typecheck, unit, integration]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
