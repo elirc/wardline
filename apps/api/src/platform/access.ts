@@ -9,7 +9,9 @@ import {
 import { Reflector } from '@nestjs/core';
 import { canAnywhere, type Permission } from '@wardline/permissions';
 import type { Request } from 'express';
+import { AuditService } from './audit';
 import { subjectOf, type TenantContext } from './context';
+import { Database } from './database';
 import { forbidden, unauthenticated } from './problem';
 
 export type RouteAccess =
@@ -39,6 +41,8 @@ export class AccessGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly authenticator: Authenticator,
+    private readonly audit: AuditService,
+    private readonly db: Database,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -56,7 +60,15 @@ export class AccessGuard implements CanActivate {
 
     if (route.type === 'permission') {
       const subject = subjectOf(tenant.actor);
-      if (!subject || !canAnywhere(subject, route.permission)) throw forbidden();
+      if (!subject || !canAnywhere(subject, route.permission)) {
+        // The request log has the path, under the same request ID.
+        await this.audit.record(tenant, this.db.for(tenant), {
+          action: route.permission,
+          resourceType: 'route',
+          outcome: 'denied',
+        });
+        throw forbidden();
+      }
     }
     return true;
   }

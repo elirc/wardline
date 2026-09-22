@@ -22,7 +22,8 @@ Option 3. Services call `AuditService.record` for every read and write of patien
 - A read is audited before the response is sent. If the insert fails, the request fails.
 - A search or list writes one event with the IDs it returned. Opening a record writes one event
   with the field groups it showed.
-- Refused attempts are recorded too.
+- Refused attempts are recorded too. A refusal for a missing permission names the permission
+  and the request. A refusal for one patient also names the patient.
 - Events hold field names, never values. Past values are in `patient_record_versions`, which
   has its own permission.
 - The application's database role can insert and select audit rows, and cannot change them.
