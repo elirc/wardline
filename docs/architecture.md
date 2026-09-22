@@ -36,7 +36,7 @@ flowchart LR
 | App | Does | Does not |
 | --- | --- | --- |
 | `apps/api` | Serves HTTP, checks permissions, runs transactions, receives webhooks | Call partners or send messages during a request |
-| `apps/worker` | Relays events, runs jobs, calls partners, builds report tables | Serve users |
+| `apps/api`, as the worker | Relays events, runs jobs, calls partners, builds report tables | Serve users |
 | `apps/staff-web` | Screens for clinic staff and admins | Decide permissions; it only hides what the API would refuse |
 | `apps/portal-web` | Screens for patients | Ship any staff code to patients |
 | `apps/mock-partners` | Pretends to be the pharmacy, the lab and the clearinghouse | Share code or a database with the API |
@@ -45,12 +45,14 @@ flowchart LR
 
 ```text
 apps/
-  api/  worker/  staff-web/  portal-web/  mock-partners/
+  api/           The API and the worker: one codebase, two entry points
+  staff-web/  portal-web/  mock-partners/
 packages/
   db/           Prisma schema, migrations, tenant-scoped client, seed
   permissions/  The policy table and field groups
   contracts/    Request and response schemas shared by the API and the web apps
-  events/       Event names, payload types, outbox and consumer helpers
+  config/       The environment, checked once at start-up
+  events/       Event names and payload types
   time/         Clinic time zones, slots and local dates
   money/        Integer cents
   ui/           Shared React components
@@ -174,8 +176,8 @@ delivery once, answers 202 and processes it in the worker. See
 
 ## Running it
 
-`docker compose up` starts PostgreSQL 18, Redis 8, all five apps, a one-off migration job
-and the small seed. Ports are chosen to avoid the usual defaults.
+`docker compose up` starts PostgreSQL 18, Redis 8, every app, a one-off migration job and the
+small seed. Ports are chosen to avoid the usual defaults.
 
 | Service | Port |
 | --- | --- |

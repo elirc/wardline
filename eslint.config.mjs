@@ -27,7 +27,12 @@ export default tseslint.config(
   },
   {
     files: ['apps/api/src/**/*.ts'],
-    rules: { 'wardline/module-boundaries': 'error' },
+    languageOptions: { parserOptions: { projectService: true } },
+    rules: {
+      'wardline/module-boundaries': 'error',
+      // A forgotten await on an audit write would let the request succeed without it.
+      '@typescript-eslint/no-floating-promises': 'error',
+    },
   },
   {
     files: ['apps/api/src/**/*.ts'],

@@ -1,4 +1,4 @@
-import type { ClinicRole, Permission, Subject } from '@wardline/permissions';
+import type { ClinicRole, ServiceClientPermission, Subject } from '@wardline/permissions';
 
 interface ActorBase {
   accountId: string;
@@ -14,7 +14,7 @@ export type Actor =
     })
   | (ActorBase & { kind: 'patient'; patientId: string })
   | (ActorBase & { kind: 'operator' })
-  | { kind: 'service'; clientId: string; permissions: readonly Permission[] }
+  | { kind: 'service'; clientId: string; permissions: readonly ServiceClientPermission[] }
   | { kind: 'system'; job: string };
 
 /**
