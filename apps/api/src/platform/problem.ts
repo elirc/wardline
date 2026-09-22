@@ -66,7 +66,7 @@ export class ProblemFilter implements ExceptionFilter {
     const request = http.getRequest<Request & { id?: string }>();
     const response = http.getResponse<Response>();
     const problem = describe(error);
-    if (problem.status >= 500) this.logger.error({ err: error, code: problem.code });
+    if (problem.status >= 500) this.logger.error({ err: error, msg: 'request failed' });
     if (response.headersSent) return;
     response
       .status(problem.status)

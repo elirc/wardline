@@ -3,6 +3,43 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Params } from 'nestjs-pino';
 import type { Env } from './env';
 
+const FRAME = /^\s+at /;
+
+/**
+ * An error as it may appear in a log. Prisma puts rows and arguments in its messages, and a
+ * failed check on `patients` would log a name and a date of birth. So a database error keeps
+ * only what identifies the fault.
+ */
+export function describeError(error: unknown, depth = 0): Record<string, unknown> {
+  if (!(error instanceof Error)) return { type: typeof error };
+  const { code, meta, cause } = error as Error & { code?: unknown; meta?: unknown };
+  const fromDatabase =
+    /^(Prisma|DriverAdapter|DatabaseError)/.test(error.name) || 'severity' in error;
+  const frames = (error.stack ?? '').split('\n').filter((line) => FRAME.test(line));
+  return {
+    type: error.name,
+    ...(typeof code === 'string' && { code }),
+    ...(fromDatabase ? faultOf(error, meta) : { message: error.message }),
+    stack: frames.join('\n'),
+    ...(cause instanceof Error && depth < 3 && { cause: describeError(cause, depth + 1) }),
+  };
+}
+
+/** The table and the constraint, which say what went wrong without saying to whom. */
+function faultOf(error: Error, meta: unknown) {
+  const { modelName, driverAdapterError } = (meta ?? {}) as {
+    modelName?: string;
+    driverAdapterError?: { cause?: { originalCode?: string; originalMessage?: string } };
+  };
+  const { originalCode, originalMessage } = driverAdapterError?.cause ?? {};
+  const constraint = /constraint "(\w+)"/.exec(originalMessage ?? error.message)?.[1];
+  return {
+    ...(modelName && { model: modelName }),
+    ...(originalCode && { sqlState: originalCode }),
+    ...(constraint && { constraint }),
+  };
+}
+
 /** Request logs hold IDs, the path and the outcome. Never headers, bodies or query strings. */
 export function loggerOptions(env: Env): Params {
   return {
@@ -14,7 +51,21 @@ export function loggerOptions(env: Env): Params {
         return id;
       },
       autoLogging: { ignore: (request) => request.url?.startsWith('/health') ?? false },
+      hooks: {
+        // Without a message, pino repeats the error's own, which can hold row values.
+        logMethod(args, method) {
+          const [entry, message] = args as unknown[];
+          const error = entry instanceof Error ? entry : (entry as { err?: unknown } | null)?.err;
+          const silent = message === undefined && !(entry as { msg?: unknown } | null)?.msg;
+          if (error && silent) {
+            const fields = entry instanceof Error ? { err: entry } : (entry as object);
+            return method.apply(this, [fields, 'an error was logged without a message']);
+          }
+          return method.apply(this, args);
+        },
+      },
       serializers: {
+        err: (error: unknown) => describeError(error),
         req: (request: { id: string; method: string; url: string }) => ({
           id: request.id,
           method: request.method,
