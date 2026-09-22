@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Injectable, Module } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import type { Db } from '@wardline/db';
 import type { DomainEvent } from '@wardline/events';
@@ -6,7 +6,7 @@ import { factories, openTestDatabase, type TestDatabase } from '@wardline/testin
 import { systemContext, type TenantContext } from '../../src/platform/context';
 import { Database } from '../../src/platform/database';
 import { EventDelivery } from '../../src/platform/event-delivery';
-import { EventConsumer, OnEvent, Outbox } from '../../src/platform/events';
+import { EventConsumer, OnEvent, Outbox, Scheduled } from '../../src/platform/events';
 import { PlatformModule } from '../../src/platform/platform.module';
 import { WorkerRuntime } from '../../src/platform/worker-runtime';
 
@@ -28,12 +28,26 @@ class ProbeConsumer {
   }
 }
 
-@Module({ imports: [PlatformModule], providers: [ProbeConsumer, WorkerRuntime] })
+const runs = { finished: 0, active: 0, mostAtOnce: 0 };
+
+@Injectable()
+class SlowJob {
+  @Scheduled('probe-slow', 200)
+  async run() {
+    runs.active += 1;
+    runs.mostAtOnce = Math.max(runs.mostAtOnce, runs.active);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    runs.active -= 1;
+    runs.finished += 1;
+  }
+}
+
+@Module({ imports: [PlatformModule], providers: [ProbeConsumer, SlowJob, WorkerRuntime] })
 class ProbeWorkerModule {}
 
-async function until(done: () => boolean, ms = 15_000) {
+async function until(done: () => boolean | Promise<boolean>, ms = 15_000) {
   const deadline = Date.now() + ms;
-  while (!done()) {
+  while (!(await done())) {
     if (Date.now() > deadline) throw new Error('Timed out waiting for the worker');
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
@@ -83,8 +97,14 @@ describe('events', () => {
   it('undoes the work of a failed attempt and tries again', async () => {
     failuresLeft = 1;
     await publish('retried');
-    await until(() => seen.length === 1);
-    expect(await database.prisma.featureFlag.count()).toBe(1);
+    // The handler runs before its transaction commits, so wait for the row and not for `seen`.
+    await until(async () => (await database.prisma.featureFlag.count()) === 1);
+    expect(seen).toEqual(['retried']);
+  });
+
+  it('never runs a scheduled job twice at once, even when it is slower than its interval', async () => {
+    await until(() => runs.finished >= 3, 30_000);
+    expect(runs.mostAtOnce).toBe(1);
   });
 
   it('handles an event once, even when two deliveries overlap', async () => {
