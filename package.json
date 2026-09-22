@@ -6,29 +6,36 @@
     "node": ">=22.12 <25"
   },
   "scripts": {
-    "build": "pnpm db:generate && tsc -b",
-    "typecheck": "tsc -b && tsc -p tsconfig.tests.json",
+    "build": "pnpm db:generate && tsc -b && pnpm --filter \"./apps/*-web\" run build",
+    "typecheck": "tsc -b && tsc -p tsconfig.tests.json && pnpm typecheck:web",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "jest --selectProjects unit",
+    "test": "jest --selectProjects unit web",
     "test:integration": "jest --selectProjects integration",
     "docs:check": "node scripts/check-docs.mjs",
     "db:generate": "pnpm --filter @wardline/db run generate",
     "db:migrate": "pnpm --filter @wardline/db run migrate",
-    "db:deploy": "pnpm --filter @wardline/db run deploy"
+    "db:deploy": "pnpm --filter @wardline/db run deploy",
+    "typecheck:web": "tsc -p packages/ui && tsc -p apps/staff-web && tsc -p apps/portal-web"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
     "@swc/core": "^1.15.0",
     "@swc/jest": "^0.2.39",
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/jest-dom": "^6.6.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.20.8",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.0.0",
     "jest": "^30.5.2",
+    "jest-environment-jsdom": "^30.5.2",
     "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.77.0"
   }

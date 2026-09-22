@@ -14,6 +14,20 @@ const typescript = {
   ],
 };
 
+const react = {
+  '^.+\\.tsx?$': [
+    '@swc/jest',
+    {
+      jsc: {
+        target: 'es2023',
+        parser: { syntax: 'typescript', tsx: true },
+        transform: { react: { runtime: 'automatic' } },
+      },
+      module: { type: 'commonjs' },
+    },
+  ],
+};
+
 /** @type {import('jest').Config} */
 module.exports = {
   projects: [
@@ -35,6 +49,17 @@ module.exports = {
       globalSetup: '<rootDir>/packages/testing/global-setup.js',
       setupFiles: ['<rootDir>/packages/testing/env.js'],
       setupFilesAfterEnv: ['<rootDir>/packages/testing/after-env.js'],
+    },
+    {
+      displayName: 'web',
+      testEnvironment: 'jsdom',
+      testMatch: [
+        '<rootDir>/apps/*-web/src/**/*.spec.tsx',
+        '<rootDir>/packages/ui/src/**/*.spec.tsx',
+      ],
+      moduleNameMapper: source,
+      transform: react,
+      setupFilesAfterEnv: ['<rootDir>/scripts/jest/web-setup.ts'],
     },
   ],
 };
