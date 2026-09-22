@@ -32,6 +32,54 @@ describe('tenancy and audit in the database', () => {
     );
   });
 
+  it('hides other groups themselves, and what hangs off them', async () => {
+    const [ours, theirs] = [await t.make.group(), await t.make.group()];
+    await t.make.clinic(theirs);
+    const scoped = db.for(systemContext(ours.id, 'test'));
+
+    const groups = await scoped.clinicGroup.findMany({ include: { clinics: true } });
+    expect(groups.map((group) => group.id)).toEqual([ours.id]);
+    const rename = { where: { id: theirs.id }, data: { name: 'Taken over' } };
+    await expect(scoped.clinicGroup.update(rename)).rejects.toMatchObject({ code: 'P2025' });
+    await expect(async () =>
+      scoped.clinicGroup.create({ data: { slug: 'new', name: 'New' } }),
+    ).rejects.toThrow('cannot be created');
+  });
+
+  it('refuses to move a row between groups through a relation', async () => {
+    const [ours, theirs] = [await t.make.group(), await t.make.group()];
+    const clinic = await t.make.clinic(ours);
+    const { account } = await t.make.staff(ours);
+    const { account: foreign } = await t.make.staff(theirs);
+    const reset = await t.prisma.passwordReset.create({
+      data: {
+        clinicGroupId: theirs.id,
+        accountId: foreign.id,
+        tokenHash: 'synthetic',
+        expiresAt: new Date(),
+      },
+    });
+    const ctx = systemContext(ours.id, 'test');
+    const steal = {
+      where: { id: account.id },
+      data: { passwordResets: { connect: { id: reset.id } } },
+    };
+    await expect(async () => db.for(ctx).account.update(steal)).rejects.toThrow('ID column');
+    await expect(db.transaction(ctx, (tx) => tx.account.update(steal))).rejects.toThrow(
+      'ID column',
+    );
+    await expect(async () =>
+      db.for(ctx).clinic.update({
+        where: { id: clinic.id },
+        data: { clinicGroup: { connect: { id: theirs.id } } },
+      }),
+    ).rejects.toThrow('ID column');
+    expect(await t.prisma.passwordReset.findUnique({ where: { id: reset.id } })).toMatchObject({
+      clinicGroupId: theirs.id,
+      accountId: foreign.id,
+    });
+  });
+
   it('cannot point at a row in another group, whatever the code does', async () => {
     const [ours, theirs] = [await t.make.group(), await t.make.group()];
     const foreignClinic = await t.make.clinic(theirs);
@@ -64,6 +112,12 @@ describe('tenancy and audit in the database', () => {
       db.for(ctx).auditEvent.updateMany({ where, data: { action: 'x' } }),
     ).rejects.toThrow(/permission denied/);
     await expect(db.for(ctx).auditEvent.deleteMany({ where })).rejects.toThrow(/permission denied/);
+  });
+
+  it('cannot rewrite the history of migrations', async () => {
+    const [role] = await t.prisma.$queryRaw<{ allowed: boolean }[]>`
+      SELECT has_table_privilege('wardline_app', '_prisma_migrations', 'SELECT, UPDATE') AS allowed`;
+    expect(role).toEqual({ allowed: false });
   });
 
   it('adds the same audit partitions in every time zone', async () => {
