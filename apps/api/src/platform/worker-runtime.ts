@@ -15,7 +15,6 @@ import { claimWaitingEvents } from './outbox.sql';
 
 const POLL_MS = 500;
 const BATCH = 100;
-const SCHEDULED_QUEUE = 'scheduled';
 
 /** Relays events from the outbox to one queue per consumer, and runs them. Worker only. */
 @Injectable()
@@ -44,11 +43,12 @@ export class WorkerRuntime implements OnApplicationBootstrap, OnApplicationShutd
         await this.delivery.deliver(consumer, job.data as DomainEvent);
       });
     }
-    if (scheduled.size > 0) {
-      const queue = this.open(SCHEDULED_QUEUE, async (job) => scheduled.get(job.name)?.run());
-      for (const [name, { everyMs }] of scheduled) {
-        await queue.upsertJobScheduler(name, { every: everyMs }, { name });
-      }
+    for (const [name, { everyMs, run }] of scheduled) {
+      const queue = this.open(`scheduled.${name}`, run);
+      // BullMQ queues the next run when this one starts. The limit covers every worker process.
+      await queue.setGlobalConcurrency(1);
+      // The next run is the retry.
+      await queue.upsertJobScheduler(name, { every: everyMs }, { name, opts: { attempts: 1 } });
     }
     this.relaying = this.relayLoop();
     this.logger.log(`worker ready: ${consumers.size} consumers, ${scheduled.size} scheduled jobs`);
@@ -110,9 +110,17 @@ export class WorkerRuntime implements OnApplicationBootstrap, OnApplicationShutd
     const worker = new Worker(name, run, { ...shared, concurrency: 5 });
     // Job data can be read in Redis by its ID, so it stays out of the log.
     worker.on('failed', (job, error) =>
-      this.logger.error({ queue: name, job: job?.id, attempt: job?.attemptsMade, err: error }),
+      this.logger.error({
+        msg: 'job failed',
+        queue: name,
+        job: job?.id,
+        attempt: job?.attemptsMade,
+        err: error,
+      }),
     );
-    worker.on('error', (error) => this.logger.error({ queue: name, err: error }));
+    worker.on('error', (error) =>
+      this.logger.error({ msg: 'queue error', queue: name, err: error }),
+    );
     this.queues.set(name, queue);
     this.workers.push(worker);
     return queue;

@@ -31,7 +31,10 @@ export const EventConsumer = (name: string) =>
  */
 export const OnEvent = (...types: EventType[]) => SetMetadata(HANDLES, types);
 
-/** Runs a method on the worker at an interval, on one worker at a time. */
+/**
+ * Runs a method at an interval, on one worker at a time. A run that takes longer than the
+ * interval delays the next one and never overlaps it. A failed run waits for the next.
+ */
 export const Scheduled = (name: string, everyMs: number) =>
   SetMetadata(SCHEDULED, { name, everyMs });
 
