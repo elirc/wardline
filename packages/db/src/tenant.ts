@@ -1,12 +1,16 @@
 import type { PrismaClient } from './generated/client';
 
 /** Tables that belong to the platform, not to one clinic group. See docs/data-model.md. */
-const PLATFORM_MODELS = new Set([
-  'ClinicGroup',
-  'OutboxEvent',
-  'ProcessedEvent',
-  'WebhookDelivery',
-]);
+const PLATFORM_MODELS = new Set(['OutboxEvent', 'ProcessedEvent', 'WebhookDelivery']);
+
+/** The column that says which group a row belongs to. */
+const groupKeyOf = (model: string) => (model === 'ClinicGroup' ? 'id' : 'clinicGroupId');
+
+/**
+ * Relation writes that pick an existing row. Prisma rewrites every column of the foreign key,
+ * the group included, so these would move a row between groups and satisfy the constraint.
+ */
+const MOVES = new Set(['connect', 'connectOrCreate', 'disconnect', 'set']);
 
 type Row = Record<string, unknown>;
 interface Args {
@@ -16,21 +20,46 @@ interface Args {
   update?: Row;
 }
 
-/** Adds the clinic group to one query, or refuses it if it names a different group. */
-export function scopeArgs(operation: string, input: unknown, clinicGroupId: string): Args {
-  const args: Args = { ...(input as Args | undefined) };
+/** What Prisma knows about each table. `kind` is "object" for a relation. */
+export type Models = Record<
+  string,
+  { fields: readonly { name: string; kind: string; type: string }[] }
+>;
 
-  const own = (row: Row): Row => {
-    if (row.clinicGroupId !== undefined && row.clinicGroupId !== clinicGroupId) {
+/** Adds the clinic group to one query, or refuses it if it could touch a different group. */
+export function scopeArgs(
+  models: Models,
+  model: string,
+  operation: string,
+  input: unknown,
+  clinicGroupId: string,
+): Args {
+  const args: Args = { ...(input as Args | undefined) };
+  const key = groupKeyOf(model);
+
+  const checked = (name: string, row: Row): Row => {
+    const named = row[groupKeyOf(name)];
+    if (named !== undefined && named !== clinicGroupId) {
       throw new Error('A row cannot be written to another clinic group');
     }
-    return { ...row, clinicGroupId };
-  };
-  const unmoved = (row: Row): Row => {
-    if ('clinicGroupId' in row) own(row);
+    for (const field of models[name]?.fields ?? []) {
+      const writes = row[field.name];
+      if (field.kind !== 'object' || !writes || typeof writes !== 'object') continue;
+      for (const [write, payload] of Object.entries(writes)) {
+        if (payload === undefined) continue;
+        if (MOVES.has(write)) {
+          throw new Error(`Set the ID column instead of using ${write} on ${name}.${field.name}`);
+        }
+        for (const nested of nestedRows(write, payload)) checked(field.type, nested);
+      }
+    }
     return row;
   };
+  const own = (row: Row): Row => ({ ...checked(model, row), clinicGroupId });
 
+  if (key === 'id' && (operation.startsWith('create') || operation === 'upsert')) {
+    throw new Error('A clinic group cannot be created from inside a clinic group');
+  }
   if (operation.startsWith('create')) {
     args.data = Array.isArray(args.data) ? args.data.map(own) : own(args.data ?? {});
     return args;
@@ -38,16 +67,43 @@ export function scopeArgs(operation: string, input: unknown, clinicGroupId: stri
   // AND keeps whatever the caller asked for, so a filter on another group finds nothing.
   const asked = args.where ?? {};
   args.where =
-    asked.clinicGroupId === undefined || asked.clinicGroupId === clinicGroupId
-      ? { ...asked, clinicGroupId }
-      : { ...asked, AND: [asked.AND ?? [], { clinicGroupId }].flat() };
+    asked[key] === undefined || asked[key] === clinicGroupId
+      ? { ...asked, [key]: clinicGroupId }
+      : { ...asked, AND: [asked.AND ?? [], { [key]: clinicGroupId }].flat() };
   if (operation === 'upsert') {
     args.create = own(args.create ?? {});
-    args.update = unmoved(args.update ?? {});
+    args.update = checked(model, args.update ?? {});
   } else if (operation.startsWith('update')) {
-    args.data = unmoved((args.data as Row | undefined) ?? {});
+    args.data = checked(model, (args.data as Row | undefined) ?? {});
   }
   return args;
+}
+
+/** The rows inside one nested write, such as `{ create: [...] }` on a relation. */
+function nestedRows(write: string, payload: unknown): Row[] {
+  const items = [payload].flat() as Row[];
+  switch (write) {
+    case 'create':
+      return items;
+    case 'createMany':
+    case 'updateMany':
+      return items.flatMap<Row>((item) => item.data as Row | Row[]);
+    case 'update':
+      return items.map((item) => (item.data as Row | undefined) ?? item);
+    case 'upsert':
+      return items.flatMap((item) => [item.create as Row, item.update as Row]);
+    default:
+      return [];
+  }
+}
+
+function modelsOf(prisma: PrismaClient): Models {
+  // Prisma does not document this property. If an upgrade removes it, nothing may run unscoped.
+  const { _runtimeDataModel: known } = prisma as unknown as {
+    _runtimeDataModel?: { models?: Models };
+  };
+  if (!known?.models?.ClinicGroup) throw new Error('Prisma no longer describes its models');
+  return known.models;
 }
 
 /**
@@ -55,13 +111,14 @@ export function scopeArgs(operation: string, input: unknown, clinicGroupId: stri
  * SQL is not, which is why it lives in *.sql.ts files. See ADR 2.
  */
 export function scopeToGroup(prisma: PrismaClient, clinicGroupId: string): PrismaClient {
+  const models = modelsOf(prisma);
   const scoped = prisma.$extends({
     name: 'clinic-group-scope',
     query: {
       $allModels: {
         $allOperations({ model, operation, args, query }) {
           if (PLATFORM_MODELS.has(model)) return query(args);
-          return query(scopeArgs(operation, args, clinicGroupId) as typeof args);
+          return query(scopeArgs(models, model, operation, args, clinicGroupId) as typeof args);
         },
       },
     },

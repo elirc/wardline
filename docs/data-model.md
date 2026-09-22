@@ -18,8 +18,8 @@ This page explains the shape and the rules, and does not list every column.
 | Concurrent edits | `version integer` on rows that people edit. An outdated version gets a 409 |
 | Names | Plural `snake_case` tables, `camelCase` in Prisma |
 
-Tables without `clinic_group_id`: `clinic_groups`, `outbox_events`, `processed_events` and
-`webhook_deliveries`. Events and deliveries carry the group inside their payload.
+Tables without `clinic_group_id`: `clinic_groups`, `processed_events` and
+`webhook_deliveries`. `outbox_events` has the column, but the relay reads every group's events.
 
 ## Deleting
 

@@ -340,4 +340,12 @@ GRANT USAGE ON SCHEMA "public" TO "wardline_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "public" TO "wardline_app";
 ALTER DEFAULT PRIVILEGES IN SCHEMA "public" GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "wardline_app";
 REVOKE UPDATE, DELETE ON "audit_events" FROM "wardline_app";
+-- Prisma's own table is missing in the scratch database that checks for drift.
+DO $$
+BEGIN
+  IF to_regclass('public._prisma_migrations') IS NOT NULL THEN
+    REVOKE ALL ON "_prisma_migrations" FROM "wardline_app";
+  END IF;
+END
+$$;
 GRANT EXECUTE ON FUNCTION "ensure_audit_partitions"(DATE, INTEGER) TO "wardline_app";
