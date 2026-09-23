@@ -4,6 +4,7 @@ import type { Params } from 'nestjs-pino';
 import type { Env } from './env';
 
 const FRAME = /^\s+at /;
+const DATABASE_ERROR = /^(Prisma|DriverAdapterError|DatabaseError)/;
 
 /**
  * An error as it may appear in a log. Prisma puts rows and arguments in its messages, and a
@@ -13,8 +14,10 @@ const FRAME = /^\s+at /;
 export function describeError(error: unknown, depth = 0): Record<string, unknown> {
   if (!(error instanceof Error)) return { type: typeof error };
   const { code, meta, cause } = error as Error & { code?: unknown; meta?: unknown };
+  // The stack starts with the original name even when Nest passes on only the message and stack.
   const fromDatabase =
-    /^(Prisma|DriverAdapter|DatabaseError)/.test(error.name) || 'severity' in error;
+    [error.name, error.stack].some((text) => DATABASE_ERROR.test(text ?? '')) ||
+    'severity' in error;
   const frames = (error.stack ?? '').split('\n').filter((line) => FRAME.test(line));
   return {
     type: error.name,
@@ -65,7 +68,9 @@ export function loggerOptions(env: Env): Params {
         },
       },
       serializers: {
-        err: (error: unknown) => describeError(error),
+        // pino-http hands over its own description of the error, with the error itself in `raw`.
+        err: (error: Error | { raw?: unknown }) =>
+          describeError(error instanceof Error ? error : error.raw),
         req: (request: { id: string; method: string; url: string }) => ({
           id: request.id,
           method: request.method,
