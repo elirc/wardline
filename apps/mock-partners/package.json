@@ -1,0 +1,12 @@
+{
+  "name": "@wardline/mock-partners",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}
