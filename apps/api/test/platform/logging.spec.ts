@@ -1,7 +1,7 @@
 import { loadEnv } from '@wardline/config';
 import { factories, openTestDatabase, type TestDatabase } from '@wardline/testing';
-import type { Options } from 'pino-http';
-import pino, { type LoggerOptions } from 'pino';
+import type { Logger } from 'pino';
+import { pinoHttp, type Options } from 'pino-http';
 import { loggerOptions } from '../../src/platform/logging';
 
 describe('what an error leaves in the log', () => {
@@ -11,10 +11,11 @@ describe('what an error leaves in the log', () => {
   });
   afterAll(() => database.close());
 
-  const logged = (write: (log: pino.Logger) => void) => {
+  // Through pino-http, as in the running server, because it wraps the serializers.
+  const logged = (write: (log: Logger) => void) => {
     let line = '';
     const options = loggerOptions({ ...loadEnv(), LOG_LEVEL: 'info' }).pinoHttp as Options;
-    write(pino(options as LoggerOptions, { write: (text: string) => (line += text) }));
+    write(pinoHttp(options, { write: (text: string) => (line += text) }).logger as Logger);
     return { line, entry: JSON.parse(line) };
   };
   const failureOf = async (work: Promise<unknown>) => {
@@ -38,6 +39,14 @@ describe('what an error leaves in the log', () => {
       constraint: 'accounts_email_lower_case',
     });
     expect(entry.err.stack).toContain('at ');
+  });
+
+  it('keeps the row out when Nest passes on the message and the stack as text', () => {
+    const error = new Error('Failing row contains (Jane Example)');
+    error.stack = `PrismaClientKnownRequestError: ${error.message}\n    at probe (probe.ts:1:1)`;
+    const { line, entry } = logged((log) => log.error({ err: error }));
+    expect(line).not.toContain('Jane');
+    expect(entry.err.stack).toContain('probe.ts');
   });
 
   it('keeps the arguments out when a query is not valid', async () => {
