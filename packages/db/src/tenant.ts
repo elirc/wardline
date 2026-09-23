@@ -3,8 +3,11 @@ import type { PrismaClient } from './generated/client';
 /** Tables that belong to the platform, not to one clinic group. See docs/data-model.md. */
 const PLATFORM_MODELS = new Set(['OutboxEvent', 'ProcessedEvent', 'WebhookDelivery']);
 
+const GROUP = 'ClinicGroup';
+const NO_NEW_GROUPS = 'A clinic group cannot be created from inside a clinic group';
+
 /** The column that says which group a row belongs to. */
-const groupKeyOf = (model: string) => (model === 'ClinicGroup' ? 'id' : 'clinicGroupId');
+const groupKeyOf = (model: string) => (model === GROUP ? 'id' : 'clinicGroupId');
 
 /**
  * Relation writes that pick an existing row. Prisma rewrites every column of the foreign key,
@@ -50,6 +53,8 @@ export function scopeArgs(
         if (MOVES.has(write)) {
           throw new Error(`Set the ID column instead of using ${write} on ${name}.${field.name}`);
         }
+        // Creating a group from one of its rows would move that row into the new group.
+        if (field.type === GROUP && write !== 'update') throw new Error(NO_NEW_GROUPS);
         for (const nested of nestedRows(write, payload)) checked(field.type, nested);
       }
     }
@@ -57,8 +62,8 @@ export function scopeArgs(
   };
   const own = (row: Row): Row => ({ ...checked(model, row), clinicGroupId });
 
-  if (key === 'id' && (operation.startsWith('create') || operation === 'upsert')) {
-    throw new Error('A clinic group cannot be created from inside a clinic group');
+  if (model === GROUP && (operation.startsWith('create') || operation === 'upsert')) {
+    throw new Error(NO_NEW_GROUPS);
   }
   if (operation.startsWith('create')) {
     args.data = Array.isArray(args.data) ? args.data.map(own) : own(args.data ?? {});

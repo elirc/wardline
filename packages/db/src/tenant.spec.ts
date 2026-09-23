@@ -82,6 +82,21 @@ describe('scopeArgs', () => {
     expect(() => scope('update', { where: { id: '1' }, data })).toThrow('Set the ID column');
   });
 
+  it.each([
+    { clinicGroup: { create: { name: 'New' } } },
+    { clinicGroup: { upsert: { create: {}, update: {} } } },
+    {
+      rooms: {
+        update: {
+          where: { id: '1' },
+          data: { clinic: { update: { clinicGroup: { create: {} } } } },
+        },
+      },
+    },
+  ])('refuses to create a group around an existing row: %j', (data) => {
+    expect(() => scope('update', { where: { id: '1' }, data })).toThrow('cannot be created');
+  });
+
   it('leaves values alone that only look like relation writes', () => {
     const data = { name: { set: 'x' }, settings: { connect: { id: '1' } } };
     expect(scope('update', { where: { id: '1' }, data }).data).toEqual(data);

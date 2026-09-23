@@ -74,6 +74,12 @@ describe('tenancy and audit in the database', () => {
         data: { clinicGroup: { connect: { id: theirs.id } } },
       }),
     ).rejects.toThrow('ID column');
+    await expect(async () =>
+      db.for(ctx).clinic.update({
+        where: { id: clinic.id },
+        data: { clinicGroup: { create: { slug: 'new', name: 'New' } } },
+      }),
+    ).rejects.toThrow('cannot be created');
     expect(await t.prisma.passwordReset.findUnique({ where: { id: reset.id } })).toMatchObject({
       clinicGroupId: theirs.id,
       accountId: foreign.id,
