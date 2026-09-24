@@ -1,0 +1,10 @@
+.git
+.github
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+packages/db/src/generated
+docs
+tmp
+.env
+coverage
