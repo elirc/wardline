@@ -68,6 +68,38 @@ a {
   cursor: default;
 }
 
+.wl-button[aria-busy='true'] {
+  cursor: progress;
+}
+
+.wl-button[aria-busy='true']::after {
+  content: '';
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-left: 0.5em;
+  border: 2px solid currentcolor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: wl-turn 0.8s linear infinite;
+}
+
+@keyframes wl-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-button[aria-busy='true']::after {
+    animation: none;
+  }
+}
+
+.wl-main:focus {
+  outline: none;
+}
+
 .wl-button-primary {
   background: var(--wl-accent);
   color: var(--wl-accent-ink);
