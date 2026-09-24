@@ -1,0 +1,98 @@
+name: wardline
+
+x-app: &app
+  build: { context: ., target: app }
+  image: wardline-app
+  environment:
+    # Local placeholders. None of these is a real secret.
+    DATABASE_URL: postgresql://wardline_app:wardline_app@postgres:5432/wardline
+    REDIS_URL: redis://redis:6379
+    COOKIE_SECURE: 'false'
+    STAFF_WEB_ORIGIN: http://localhost:5180
+    PORTAL_WEB_ORIGIN: http://localhost:5181
+    PARTNERS_URL: http://mock-partners:3181
+    PARTNER_WEBHOOK_SECRET: local-webhook-secret
+    WEBHOOK_URL: http://api:3180/api/v1/webhooks
+    FILES_DIR: /data/files
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: wardline
+      POSTGRES_PASSWORD: wardline
+      POSTGRES_DB: wardline
+    command: postgres -c shared_buffers=256MB -c max_wal_size=2GB
+    ports: ['127.0.0.1:5480:5432']
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./docker/postgres/app-role.sql:/docker-entrypoint-initdb.d/app-role.sql:ro
+    healthcheck:
+      # Through TCP, because the server that runs the init script listens on the socket only.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U wardline -d wardline']
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine
+    command: redis-server --save "" --appendonly no --maxmemory-policy noeviction
+    ports: ['127.0.0.1:6480:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      retries: 30
+
+  migrate:
+    <<: *app
+    environment:
+      MIGRATE_DATABASE_URL: postgresql://wardline:wardline@postgres:5432/wardline
+    working_dir: /app/packages/db
+    command: node node_modules/prisma/build/index.js migrate deploy
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    ports: ['127.0.0.1:3180:3180']
+    volumes: ['files:/data/files']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3180/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 3s
+      timeout: 4s
+      retries: 30
+
+  worker:
+    <<: *app
+    command: node --enable-source-maps apps/api/dist/worker.js
+    volumes: ['files:/data/files']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  mock-partners:
+    <<: *app
+    command: node --enable-source-maps apps/mock-partners/dist/main.js
+    ports: ['127.0.0.1:3181:3181']
+
+  staff-web:
+    build: { context: ., target: staff-web }
+    ports: ['127.0.0.1:5180:80']
+    depends_on:
+      api: { condition: service_healthy }
+
+  portal-web:
+    build: { context: ., target: portal-web }
+    ports: ['127.0.0.1:5181:80']
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  postgres:
+  files:
