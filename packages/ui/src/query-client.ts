@@ -7,11 +7,21 @@ export function shouldRetry(failures: number, error: unknown): boolean {
   return !refused && failures < 2;
 }
 
+/**
+ * `networkMode: 'always'` because the default holds everything back while the browser is
+ * offline. A paused save would be sent later, when nobody is looking, and once per click. We
+ * would rather fail at once and say why.
+ */
 export function createQueryClient() {
   return new QueryClient({
     defaultOptions: {
-      queries: { retry: shouldRetry, staleTime: 15_000 },
-      mutations: { retry: false },
+      queries: {
+        networkMode: 'always',
+        refetchOnReconnect: true,
+        retry: shouldRetry,
+        staleTime: 15_000,
+      },
+      mutations: { networkMode: 'always', retry: false },
     },
   });
 }

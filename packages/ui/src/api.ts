@@ -28,6 +28,7 @@ interface RequestOptions {
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, idempotencyKey, signal } = options;
   let response: Response;
+  let text: string;
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
@@ -39,13 +40,29 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });
+    // Reading can fail too, when the connection drops halfway through the answer.
+    text = await response.text();
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiError(0, 'offline');
   }
-  if (response.status === 204) return undefined as T;
-  const data: unknown = await response.json().catch(() => null);
-  if (response.ok) return data as T;
-  const problem = data as Problem | null;
-  throw new ApiError(response.status, problem?.code ?? 'unreadable', problem ?? undefined);
+  // Null and not undefined, which React Query takes for a failed query.
+  if (response.ok && text === '') return null as T;
+  const data = parse(text);
+  if (response.ok && data !== undefined) return data as T;
+  // A proxy or a sign-in page may answer with HTML.
+  const problem = isProblem(data) ? data : undefined;
+  throw new ApiError(response.status, problem?.code ?? 'unreadable', problem);
+}
+
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function isProblem(data: unknown): data is Problem {
+  return typeof (data as Problem | null | undefined)?.code === 'string';
 }
