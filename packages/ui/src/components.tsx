@@ -1,28 +1,56 @@
 import {
+  useEffect,
   useId,
-  type ButtonHTMLAttributes,
-  type InputHTMLAttributes,
+  useRef,
+  type ComponentPropsWithRef,
+  type MouseEvent,
   type ReactNode,
-  type SelectHTMLAttributes,
+  type SubmitEvent,
 } from 'react';
 import { ApiError } from './api';
 
-interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface ButtonProps extends ComponentPropsWithRef<'button'> {
   variant?: 'primary' | 'secondary' | 'danger';
   /** Shows that work is under way and stops a second click. */
   busy?: boolean;
 }
 
-export function Button({ variant = 'primary', busy = false, disabled, ...props }: ButtonProps) {
+export function Button({ variant = 'primary', busy = false, onClick, ...props }: ButtonProps) {
+  const click = (event: MouseEvent<HTMLButtonElement>) => {
+    // Also stops a form from being submitted with the Enter key, which clicks this button.
+    if (busy) event.preventDefault();
+    else onClick?.(event);
+  };
+  // Not `disabled` while busy: the browser would move focus away from the button.
   return (
     <button
       type="button"
       {...props}
+      onClick={click}
       className={`wl-button wl-button-${variant}`}
-      disabled={disabled || busy}
+      aria-disabled={busy || undefined}
       aria-busy={busy || undefined}
     />
   );
+}
+
+interface FormProps extends Omit<ComponentPropsWithRef<'form'>, 'onSubmit' | 'ref'> {
+  onSubmit: () => void;
+  /** What went wrong with the last attempt. Moves the reader to the first field to correct. */
+  error?: unknown;
+}
+
+/** A form that takes people to the first wrong field. Its label, hint and error are then read out. */
+export function Form({ onSubmit, error, ...props }: FormProps) {
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (error) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [error]);
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    onSubmit();
+  };
+  return <form noValidate {...props} ref={form} onSubmit={submit} />;
 }
 
 interface FieldProps {
@@ -56,7 +84,7 @@ function describedBy(id: string, { hint, error }: FieldProps) {
   return [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
 }
 
-export function TextField(props: FieldProps & InputHTMLAttributes<HTMLInputElement>) {
+export function TextField(props: FieldProps & ComponentPropsWithRef<'input'>) {
   const id = useId();
   const { label, hint, error, ...input } = props;
   return (
@@ -71,7 +99,7 @@ export function TextField(props: FieldProps & InputHTMLAttributes<HTMLInputEleme
   );
 }
 
-export function SelectField(props: FieldProps & SelectHTMLAttributes<HTMLSelectElement>) {
+export function SelectField(props: FieldProps & ComponentPropsWithRef<'select'>) {
   const id = useId();
   const { label, hint, error, ...select } = props;
   return (
@@ -102,8 +130,8 @@ export function Notice({
 
 const EXPLANATIONS: Record<string, string> = {
   offline: 'We could not reach the server. Check your connection and try again.',
+  unreadable: 'The answer did not arrive in one piece. Check what was saved before you try again.',
   'not-signed-in': 'You have been signed out. Sign in again to continue.',
-  forbidden: 'You do not have access to this. Ask your clinic admin if you need it.',
 };
 
 /** Says what went wrong and, where there is a way forward, what to do. */
@@ -129,6 +157,7 @@ export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () =
 export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
   return (
     <header className="wl-page-header">
+      <title>{`${title} · Wardline`}</title>
       <h1>{title}</h1>
       {actions && <div className="wl-actions">{actions}</div>}
     </header>
@@ -149,5 +178,32 @@ export function Loading({ label = 'Loading' }: { label?: string }) {
     <p className="wl-muted" role="status">
       {label}…
     </p>
+  );
+}
+
+/** For a router's error boundary, so that a crash in one screen leaves the rest usable. */
+export function CrashNotice() {
+  return (
+    <>
+      <PageHeader title="This page stopped working" />
+      <p>Nothing you saved is lost. Load the page again, or choose another page.</p>
+      <Button onClick={() => window.location.reload()}>Load again</Button>
+    </>
+  );
+}
+
+/** Moves focus to the main area on a change of page, as a full page load would have done. */
+export function MainArea({ page, children }: { page: string; children: ReactNode }) {
+  const main = useRef<HTMLElement>(null);
+  const shown = useRef(page);
+  useEffect(() => {
+    if (shown.current === page) return;
+    shown.current = page;
+    main.current?.focus();
+  }, [page]);
+  return (
+    <main id="main" className="wl-main" tabIndex={-1} ref={main}>
+      {children}
+    </main>
   );
 }
