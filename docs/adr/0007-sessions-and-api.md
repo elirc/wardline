@@ -23,7 +23,7 @@ Option 2.
 - Staff sessions end after 15 idle minutes or 12 hours. Patient sessions end after 30 idle
   minutes.
 - Passwords use Argon2id. Staff need a second step at sign-in. It is a mock: the code appears
-  in the local mail viewer.
+  on the `mock-partners` page.
 - Requests that change something must come from our own origin.
 
 For the API:

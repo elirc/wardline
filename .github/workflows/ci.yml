@@ -74,11 +74,28 @@ jobs:
           pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code
       - run: pnpm test:integration
 
+  # What a new engineer does on day one: clone, start, open the browser.
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Both web apps reach the API
+        run: |
+          curl -fsS http://localhost:5180/health/ready
+          curl -fsS http://localhost:5181/health/ready
+          curl -fsS http://localhost:5180/ | grep -q '<title>Wardline</title>'
+          curl -fsS http://localhost:3181/health
+      - name: Logs
+        if: always()
+        run: docker compose ps -a && docker compose logs --no-color --tail 60
+
   # Branch protection requires this job only. Add new jobs to `needs`, and the rule on
   # main does not have to change.
   ci:
     if: always()
-    needs: [docs, lint, typecheck, unit, integration]
+    needs: [docs, lint, typecheck, unit, integration, compose]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

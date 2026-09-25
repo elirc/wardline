@@ -27,9 +27,8 @@ flowchart LR
   api --> redis[(Redis)]
   worker[worker<br/>NestJS + BullMQ] --> pg
   worker --> redis
-  worker --> partners[mock-partners<br/>pharmacy, lab, clearinghouse]
+  worker --> partners[mock-partners<br/>pharmacy, lab, clearinghouse,<br/>email and SMS]
   partners -- signed webhooks --> api
-  worker --> mail[Mock email and SMS<br/>outbox viewer]
   api --> files[(File volume)]
 ```
 
@@ -39,7 +38,7 @@ flowchart LR
 | `apps/api`, as the worker | Relays events, runs jobs, calls partners, builds report tables | Serve users |
 | `apps/staff-web` | Screens for clinic staff and admins | Decide permissions; it only hides what the API would refuse |
 | `apps/portal-web` | Screens for patients | Ship any staff code to patients |
-| `apps/mock-partners` | Pretends to be the pharmacy, the lab and the clearinghouse | Share code or a database with the API |
+| `apps/mock-partners` | Pretends to be the pharmacy, the lab, the clearinghouse and the email and SMS providers | Share code or a database with the API |
 
 ## Repository layout
 
@@ -150,7 +149,7 @@ the charges appear when the queue drains.
 
 ## Partners
 
-The pharmacy, the lab and the clearinghouse are one small app with three personalities. It
+The pharmacy, the lab and the clearinghouse are one small app with several personalities. It
 answers after a random delay and can repeat a webhook, send two out of order, or fail.
 Webhooks are signed with HMAC-SHA256 over a timestamp and the raw body. The API stores each
 delivery once, answers 202 and processes it in the worker. See
@@ -184,7 +183,7 @@ small seed. Ports are chosen to avoid the usual defaults.
 | staff-web | 5180 |
 | portal-web | 5181 |
 | API | 3180 |
-| mock-partners | 3181 |
+| mock-partners, with everything it "sent" on its front page | 3181 |
 | PostgreSQL | 5480 |
 | Redis | 6480 |
 
