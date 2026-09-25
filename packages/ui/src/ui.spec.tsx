@@ -45,10 +45,10 @@ describe('api', () => {
     await expect(api('/things')).rejects.toMatchObject({ status, code: 'unreadable' });
   });
 
-  it('fails when the connection drops halfway through the answer', async () => {
+  it('does not call it offline when the connection drops halfway through the answer', async () => {
     const text = () => Promise.reject(new TypeError('terminated'));
     globalThis.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, text });
-    await expect(api('/things')).rejects.toMatchObject({ code: 'offline' });
+    await expect(api('/things')).rejects.toMatchObject({ status: 200, code: 'unreadable' });
   });
 
   it('passes on a request that the screen gave up', async () => {
@@ -143,7 +143,11 @@ describe('components', () => {
     const { rerender } = render(form(false));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     rerender(form(true));
-    expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus();
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toHaveFocus();
+    // Browsers take the focus away from a disabled button, and jsdom does not.
+    expect(save).toBeEnabled();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
     await userEvent.type(screen.getByLabelText('Name'), 'x{Enter}');
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });

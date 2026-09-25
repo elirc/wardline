@@ -28,7 +28,6 @@ interface RequestOptions {
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, idempotencyKey, signal } = options;
   let response: Response;
-  let text: string;
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
@@ -40,12 +39,15 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });
-    // Reading can fail too, when the connection drops halfway through the answer.
-    text = await response.text();
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiError(0, 'offline');
   }
+  // The server has answered, so a change was probably made even if the rest never arrives.
+  const text = await response.text().catch((error: unknown) => {
+    if (signal?.aborted) throw error;
+    throw new ApiError(response.status, 'unreadable');
+  });
   // Null and not undefined, which React Query takes for a failed query.
   if (response.ok && text === '') return null as T;
   const data = parse(text);
