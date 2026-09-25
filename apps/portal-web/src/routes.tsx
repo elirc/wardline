@@ -1,7 +1,8 @@
-import { EmptyState, PageHeader } from '@wardline/ui';
-import { Link, Outlet, type RouteObject } from 'react-router';
+import { CrashNotice, MainArea, PageHeader } from '@wardline/ui';
+import { Link, Outlet, useLocation, type RouteObject } from 'react-router';
 
 function Layout() {
+  const { pathname } = useLocation();
   return (
     <div className="wl-shell">
       <a className="wl-skip" href="#main">
@@ -10,9 +11,9 @@ function Layout() {
       <header className="wl-topbar">
         <strong>Wardline patient portal</strong>
       </header>
-      <main id="main" className="wl-main">
+      <MainArea page={pathname}>
         <Outlet />
-      </main>
+      </MainArea>
     </div>
   );
 }
@@ -28,20 +29,27 @@ function HomePage() {
 
 function NotFoundPage() {
   return (
-    <EmptyState title="There is no page here">
+    <>
+      <PageHeader title="There is no page here" />
       <p>
         <Link to="/">Go to the first page</Link>
       </p>
-    </EmptyState>
+    </>
   );
 }
 
 export const routes: RouteObject[] = [
   {
     element: <Layout />,
+    errorElement: <CrashNotice />,
     children: [
-      { index: true, element: <HomePage /> },
-      { path: '*', element: <NotFoundPage /> },
+      {
+        errorElement: <CrashNotice />,
+        children: [
+          { index: true, element: <HomePage /> },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
     ],
   },
 ];
