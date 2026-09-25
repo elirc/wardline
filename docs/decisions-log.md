@@ -17,5 +17,6 @@ wrong, add a new entry and leave the old one in place.
 | D10 | System admins cannot open patient records | They run the platform and have no reason to read a chart |
 | D11 | `main` requires a pull request and passing CI, with required approvals at 0 during the team build and back to 1 at handover | Every pull request is opened from one GitHub account, and GitHub does not let an account approve its own. A different engineer still reviews each one in writing before it is merged |
 | D12 | The worker is a second entry point of `apps/api`, not its own app | Both need every domain module. A separate app would have been one file that imports the other |
+| D13 | `mock-partners` also stands in for the email and SMS providers | One service to run instead of two, and its front page shows every message |
 | D14 | Event consumers run in a transaction that also marks the event as processed | Handling repeats is then the platform's job, and no consumer can forget it |
 | D15 | Audit partitions are in the `audit` schema | Prisma would otherwise report each month as a table missing from its schema |
