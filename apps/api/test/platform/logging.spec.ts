@@ -49,6 +49,10 @@ describe('what an error leaves in the log', () => {
     expect(entry.err.stack).toContain('probe.ts');
   });
 
+  it.each([null, undefined, 'text'])('does not fail when the error is %p', (err) => {
+    expect(logged((log) => log.error({ err }, 'lost')).entry.msg).toBe('lost');
+  });
+
   it('keeps the arguments out when a query is not valid', async () => {
     const data = { slug: 'jane-example', nonsense: true } as never;
     const error = await failureOf((async () => database.prisma.clinicGroup.create({ data }))());

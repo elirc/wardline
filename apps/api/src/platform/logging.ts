@@ -69,8 +69,8 @@ export function loggerOptions(env: Env): Params {
       },
       serializers: {
         // pino-http hands over its own description of the error, with the error itself in `raw`.
-        err: (error: Error | { raw?: unknown }) =>
-          describeError(error instanceof Error ? error : error.raw),
+        err: (error: Error | { raw?: unknown } | null | undefined) =>
+          describeError(error instanceof Error ? error : error?.raw),
         req: (request: { id: string; method: string; url: string }) => ({
           id: request.id,
           method: request.method,
