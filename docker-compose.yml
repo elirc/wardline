@@ -35,8 +35,10 @@ services:
 
   redis:
     image: redis:8-alpine
-    command: redis-server --save "" --appendonly no --maxmemory-policy noeviction
+    # Jobs live here after the outbox marks them as sent, so Redis has to survive `down` too.
+    command: redis-server --save "" --appendonly yes --maxmemory-policy noeviction
     ports: ['127.0.0.1:6480:6379']
+    volumes: ['redis:/data']
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 2s
@@ -78,6 +80,10 @@ services:
 
   mock-partners:
     <<: *app
+    # Only what a partner would know. It has no access to our database.
+    environment:
+      PARTNER_WEBHOOK_SECRET: local-webhook-secret
+      WEBHOOK_URL: http://api:3180/api/v1/webhooks
     command: node --enable-source-maps apps/mock-partners/dist/main.js
     ports: ['127.0.0.1:3181:3181']
 
@@ -95,4 +101,5 @@ services:
 
 volumes:
   postgres:
+  redis:
   files:
