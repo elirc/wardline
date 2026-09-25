@@ -7,9 +7,13 @@ export interface Webhook {
   body: string;
 }
 
-/** Signs `timestamp.body`, so neither can be changed or replayed later. */
-export function sign(secret: string, timestamp: number, body: string): string {
-  return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+/**
+ * Signs the time, the delivery ID and the exact body. The ID has to be inside: the receiver
+ * recognises a repeat by it, so with an unsigned ID a captured webhook could be sent again as
+ * a new one.
+ */
+export function sign(secret: string, timestamp: number, { deliveryId, body }: Webhook): string {
+  return createHmac('sha256', secret).update(`${timestamp}.${deliveryId}.${body}`).digest('hex');
 }
 
 export function webhook(partner: string, payload: unknown): Webhook {
@@ -21,7 +25,10 @@ export interface Behaviour {
   maxDelayMs: number;
   /** Chance that a webhook is sent twice, from 0 to 1. */
   repeatRate: number;
-  /** Chance that a request to a partner fails with 503, from 0 to 1. */
+  /**
+   * Chance that a request to a partner fails with 503, from 0 to 1. In half of those the work
+   * was done and only the answer is lost.
+   */
   failureRate: number;
 }
 
@@ -33,6 +40,8 @@ interface Options {
   send?: typeof fetch;
   log?: (message: string) => void;
 }
+
+const toStderr = (message: string) => void process.stderr.write(`${message}\n`);
 
 /**
  * Sends webhooks the way real partners do: late, sometimes twice, and in no fixed order. Each
@@ -49,9 +58,9 @@ export class WebhookSender {
     }
   }
 
-  /** Tries five times with growing waits, and then gives up like a real partner would. */
+  /** Tries five times over about two and a half minutes, and then gives up as a partner would. */
   async deliver(hook: Webhook, attempt = 1): Promise<boolean> {
-    const { url, secret, send = fetch, log = () => {} } = this.options;
+    const { url, secret, send = fetch, log = toStderr } = this.options;
     const timestamp = Math.floor(Date.now() / 1000);
     try {
       const response = await send(`${url}/${hook.partner}`, {
@@ -60,7 +69,7 @@ export class WebhookSender {
           'content-type': 'application/json',
           'x-delivery-id': hook.deliveryId,
           'x-timestamp': String(timestamp),
-          'x-signature': sign(secret, timestamp, hook.body),
+          'x-signature': sign(secret, timestamp, hook),
         },
         body: hook.body,
         signal: AbortSignal.timeout(10_000),
@@ -70,8 +79,11 @@ export class WebhookSender {
     } catch {
       log(`${hook.partner} ${hook.deliveryId}: attempt ${attempt} got no answer`);
     }
-    if (attempt >= 5) return false;
-    await new Promise((resolve) => setTimeout(resolve, 2 ** attempt * 500).unref());
+    if (attempt >= 5) {
+      log(`${hook.partner} ${hook.deliveryId}: gave up`);
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5 ** attempt * 200).unref());
     return this.deliver(hook, attempt + 1);
   }
 }

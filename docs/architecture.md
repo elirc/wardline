@@ -151,8 +151,8 @@ the charges appear when the queue drains.
 
 The pharmacy, the lab and the clearinghouse are one small app with several personalities. It
 answers after a random delay and can repeat a webhook, send two out of order, or fail.
-Webhooks are signed with HMAC-SHA256 over a timestamp and the raw body. The API stores each
-delivery once, answers 202 and processes it in the worker. See
+Webhooks are signed with HMAC-SHA256 over a timestamp, the delivery ID and the raw body. The
+API stores each delivery once, answers 202 and processes it in the worker. See
 [ADR 6](adr/0006-events-and-partners.md).
 
 ## API conventions
