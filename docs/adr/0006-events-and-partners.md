@@ -27,10 +27,10 @@ Option 3, with BullMQ behind it.
 - Partners receive an idempotency key with each request, so a retry does not create a second
   order or claim.
 
-Webhooks are signed with HMAC-SHA256 over the timestamp and the raw body, and are refused
-after five minutes. The API stores the delivery under its unique ID, answers 202, and leaves
-the work to the worker. Status changes follow the state machine, so a late "accepted" cannot
-undo "paid".
+Webhooks are signed with HMAC-SHA256 over the timestamp, the delivery ID and the raw body, and
+are refused after five minutes. The API stores the delivery under its unique ID, answers 202,
+and leaves the work to the worker. Status changes follow the state machine, so a late
+"accepted" cannot undo "paid".
 
 ## Consequences
 

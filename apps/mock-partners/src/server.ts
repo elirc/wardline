@@ -59,10 +59,13 @@ export function createPartnerServer(options: {
     const key = request.headers['idempotency-key'];
     if (typeof key !== 'string') return json(response, 400, { error: 'missing idempotency-key' });
     const body = await readJson(request);
-    if (random() < behaviour.failureRate) return json(response, 503, { error: 'try again later' });
+    const luck = random();
+    const failed = () => json(response, 503, { error: 'try again later' });
+    if (luck < behaviour.failureRate / 2) return failed();
     const scoped = `${name} ${key}`;
     const answer = answers.get(scoped) ?? route(body, key);
     answers.set(scoped, answer);
+    if (luck < behaviour.failureRate) return failed();
     return json(response, answer.status, answer.body);
   }
 

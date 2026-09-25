@@ -8,7 +8,7 @@ const steady: Behaviour = { maxDelayMs: 0, repeatRate: 0, failureRate: 0 };
 describe('webhook sender', () => {
   const hook = webhook('lab', { status: 'completed' });
 
-  it('signs the time and the exact body', async () => {
+  it('signs the time, the delivery ID and the exact body', async () => {
     const sent: { url: string; headers: Record<string, string>; body: string }[] = [];
     const send = async (url: unknown, init?: RequestInit) => {
       sent.push({
@@ -21,8 +21,9 @@ describe('webhook sender', () => {
     await expect(sender.deliver(hook)).resolves.toBe(true);
     expect(sent[0]?.url).toBe('http://api/lab');
     expect(sent[0]?.headers['x-signature']).toBe(
-      sign('s', Number(sent[0]?.headers['x-timestamp']), hook.body),
+      sign('s', Number(sent[0]?.headers['x-timestamp']), hook),
     );
+    expect(sign('s', 1, hook)).not.toBe(sign('s', 1, { ...hook, deliveryId: 'another' }));
   });
 
   it('keeps the delivery ID when it sends again', async () => {
@@ -40,10 +41,10 @@ describe('webhook sender', () => {
 
 describe('partner server', () => {
   let calls = 0;
-  let failing = false;
+  let luck = 1;
   const server = createPartnerServer({
     behaviour: { ...steady, failureRate: 0.5 },
-    random: () => (failing ? 0 : 1),
+    random: () => luck,
     outbox: new Outbox(),
     routes: {
       'POST /lab/orders': () => ({ status: 201, body: { reference: `LAB-${(calls += 1)}` } }),
@@ -70,11 +71,17 @@ describe('partner server', () => {
     expect((await order()).status).toBe(400);
   });
 
-  it('can be unavailable, and then recovers', async () => {
-    failing = true;
-    expect((await order('c')).status).toBe(503);
-    failing = false;
-    expect((await order('c')).status).toBe(201);
+  it.each([
+    ['before it does the work', 0, 0],
+    ['after it did the work', 0.3, 1],
+  ])('can fail %s, and a retry never does it twice', async (when, unlucky, done) => {
+    const before = calls;
+    luck = unlucky;
+    expect((await order(when)).status).toBe(503);
+    expect(calls - before).toBe(done);
+    luck = 1;
+    expect((await order(when)).status).toBe(201);
+    expect(calls - before).toBe(1);
   });
 
   it('shows messages without running what is in them', async () => {
