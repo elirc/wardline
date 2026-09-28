@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 const port = z.coerce.number().int().min(1).max(65535);
 const secret = z.string().min(16);
+const address = z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]);
+const list = (text: string) =>
+  text
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -12,6 +18,11 @@ const schema = z.object({
   REDIS_URL: z.url(),
   QUEUE_PREFIX: z.string().min(1).default('wardline'),
   API_PORT: port.default(3180),
+  /**
+   * Addresses or ranges of our own reverse proxies, separated by commas. Only they are believed
+   * when they say who the caller is. Empty means the API is reached directly.
+   */
+  TRUSTED_PROXIES: z.string().default('').transform(list).pipe(z.array(address)),
   STAFF_WEB_ORIGIN: z.url().default('http://localhost:5180'),
   PORTAL_WEB_ORIGIN: z.url().default('http://localhost:5181'),
   /** Secure cookies need HTTPS, which local development does not have. */

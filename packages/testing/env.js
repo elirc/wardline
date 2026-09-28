@@ -9,6 +9,8 @@ Object.assign(process.env, {
   REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6480',
   QUEUE_PREFIX: workerDatabase(),
   COOKIE_SECURE: 'false',
+  // Tests give each caller an address of its own through X-Forwarded-For.
+  TRUSTED_PROXIES: '127.0.0.1,::1',
   PARTNERS_URL: 'http://127.0.0.1:9',
   PARTNER_WEBHOOK_SECRET: 'test-webhook-secret',
 });
