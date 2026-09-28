@@ -2,6 +2,7 @@ import {
   applyDecorators,
   createParamDecorator,
   Injectable,
+  Optional,
   SetMetadata,
   type CanActivate,
   type ExecutionContext,
@@ -40,9 +41,10 @@ export abstract class Authenticator {
 export class AccessGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
-    private readonly authenticator: Authenticator,
     private readonly audit: AuditService,
     private readonly db: Database,
+    // Without the identity module nobody can sign in, which is all a worker needs.
+    @Optional() private readonly authenticator?: Authenticator,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -54,7 +56,7 @@ export class AccessGuard implements CanActivate {
     if (route.type === 'public') return true;
 
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const tenant = await this.authenticator.authenticate(request);
+    const tenant = await this.authenticator?.authenticate(request);
     if (!tenant) throw unauthenticated();
     request.tenant = tenant;
 
