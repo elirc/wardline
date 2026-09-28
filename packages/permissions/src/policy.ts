@@ -11,6 +11,13 @@ export const ROLES = [
 export type Role = (typeof ROLES)[number];
 /** Roles that a person holds at a clinic. */
 export type StaffRole = Exclude<Role, 'system_admin' | 'patient'>;
+export const STAFF_ROLES = [
+  'physician',
+  'nurse',
+  'front_desk',
+  'billing',
+  'clinic_admin',
+] as const satisfies readonly StaffRole[];
 
 export type Reach = 'clinic' | 'group' | 'own' | 'none';
 
