@@ -58,6 +58,7 @@ model Clinic {
 
   clinicGroup ClinicGroup       @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
   assignments StaffAssignment[]
+  patients    PatientClinic[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, name])

@@ -1,0 +1,93 @@
+enum PatientStatus {
+  active
+  /// What "deleted" means for a patient. The record stays.
+  inactive
+
+  @@map("patient_status")
+}
+
+enum PatientSex {
+  female
+  male
+  other
+  unknown
+
+  @@map("patient_sex")
+}
+
+model Patient {
+  id            String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String        @map("clinic_group_id") @db.Uuid
+  /// What staff read out and print. Unique in the clinic group.
+  recordNumber  String        @map("record_number")
+  givenName     String        @map("given_name")
+  familyName    String        @map("family_name")
+  preferredName String?       @map("preferred_name")
+  dateOfBirth   DateTime      @map("date_of_birth") @db.Date
+  sex           PatientSex
+  /// A language tag, such as "en" or "es-MX".
+  language      String
+  status        PatientStatus @default(active)
+  /// Only the care team keeps access to the clinical parts. See docs/permissions-matrix.md.
+  restricted    Boolean       @default(false)
+  /// The patient's portal account, once they have one.
+  accountId     String?       @map("account_id") @db.Uuid
+  /// Set on a duplicate, and points to the record that survives.
+  mergedIntoId  String?       @map("merged_into_id") @db.Uuid
+  version       Int           @default(1)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  account    Account?               @relation(fields: [clinicGroupId, accountId], references: [clinicGroupId, id], onDelete: Restrict)
+  mergedInto Patient?               @relation("PatientMerge", fields: [clinicGroupId, mergedIntoId], references: [clinicGroupId, id], onDelete: Restrict)
+  duplicates Patient[]              @relation("PatientMerge")
+  clinics    PatientClinic[]
+  versions   PatientRecordVersion[]
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, recordNumber])
+  @@unique([clinicGroupId, accountId])
+  @@index([clinicGroupId, dateOfBirth])
+  @@map("patients")
+}
+
+/// A clinic where the patient is registered. Staff reach patients through these rows.
+model PatientClinic {
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String   @map("clinic_group_id") @db.Uuid
+  patientId     String   @map("patient_id") @db.Uuid
+  clinicId      String   @map("clinic_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic  Clinic  @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, patientId, clinicId])
+  @@index([clinicGroupId, clinicId])
+  @@map("patient_clinics")
+}
+
+/// One change to one field group of a record, written in the same transaction as the change.
+/// It holds values, so reading it needs `patient.history:read` and the group's own permission.
+model PatientRecordVersion {
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String   @map("clinic_group_id") @db.Uuid
+  patientId     String   @map("patient_id") @db.Uuid
+  /// The table that changed, such as "patient", and the row in it.
+  entityType    String   @map("entity_type")
+  entityId      String   @map("entity_id") @db.Uuid
+  /// A key of PATIENT_FIELD_GROUPS in @wardline/permissions.
+  fieldGroup    String   @map("field_group")
+  /// Only the fields that changed. `before` is empty for a new row, `after` for a removed one.
+  before        Json?
+  after         Json?
+  /// The account that made the change. Empty when the system did.
+  changedBy     String?  @map("changed_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  // IDs are uuidv7, so this index also gives a patient's changes in the order they happened.
+  @@index([clinicGroupId, patientId, id])
+  @@map("patient_record_versions")
+}
