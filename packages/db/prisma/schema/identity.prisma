@@ -33,6 +33,7 @@ model Account {
   sessions       Session[]
   mfaFactor      MfaFactor?
   passwordResets PasswordReset[]
+  patient        Patient?
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, email])

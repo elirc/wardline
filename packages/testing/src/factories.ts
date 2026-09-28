@@ -1,4 +1,4 @@
-import type { Clinic, ClinicGroup, PrismaClient, StaffRole } from '@wardline/db';
+import type { Clinic, ClinicGroup, Patient, PrismaClient, StaffRole } from '@wardline/db';
 
 let counter = 0;
 const next = () => (counter += 1);
@@ -63,6 +63,50 @@ export function factories(prisma: PrismaClient) {
         })),
       });
       return { account, staffMember };
+    },
+
+    /** A patient registered at these clinics. */
+    async patient(
+      group: Pick<ClinicGroup, 'id'>,
+      clinics: Pick<Clinic, 'id'>[] = [],
+      data: Partial<
+        Pick<
+          Patient,
+          | 'recordNumber'
+          | 'givenName'
+          | 'familyName'
+          | 'preferredName'
+          | 'dateOfBirth'
+          | 'sex'
+          | 'language'
+          | 'status'
+          | 'restricted'
+          | 'accountId'
+        >
+      > = {},
+    ) {
+      const n = next();
+      const clinicGroupId = group.id;
+      const patient = await prisma.patient.create({
+        data: {
+          clinicGroupId,
+          recordNumber: `T${String(n).padStart(8, '0')}`,
+          givenName: 'Pat',
+          familyName: `Example ${n}`,
+          dateOfBirth: new Date('1980-05-17'),
+          sex: 'unknown',
+          language: 'en',
+          ...data,
+        },
+      });
+      await prisma.patientClinic.createMany({
+        data: clinics.map((clinic) => ({
+          clinicGroupId,
+          patientId: patient.id,
+          clinicId: clinic.id,
+        })),
+      });
+      return patient;
     },
   };
 }

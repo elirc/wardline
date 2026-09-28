@@ -119,6 +119,8 @@ erDiagram
 
 - `patients`: `record_number` (unique per group), names, `date_of_birth`, `sex`, `language`,
   `status`, `restricted`, `account_id`, `merged_into_id`, `version`.
+- `patient_clinics`: one row per clinic where the patient is registered. Staff reach a patient
+  through these rows.
 - `care_team_members`: the staff who keep access when a patient is restricted.
 - `visits`: `status` (`open`, `completed`), `opened_at`, `completed_at`. One per appointment.
 - `visit_notes`: `kind`, `body`, `status` (`draft`, `signed`), `signed_at`, `amends_note_id`.
@@ -127,7 +129,8 @@ erDiagram
 - `allergies`: `substance`, `reaction` and `severity` as entered by staff. Nothing compares
   them with prescriptions.
 - `patient_record_versions`: `entity_type`, `entity_id`, `field_group`, `before`, `after`,
-  `changed_by`. Written in the same transaction as the change.
+  `changed_by`. Written in the same transaction as the change. `before` and `after` hold only
+  the fields that changed. Rows are only added.
 
 ## Orders
 
