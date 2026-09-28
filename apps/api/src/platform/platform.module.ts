@@ -2,7 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { APP_GUARD, DiscoveryModule } from '@nestjs/core';
 import { loadEnv } from '@wardline/config';
 import { LoggerModule } from 'nestjs-pino';
-import { AccessGuard, Authenticator } from './access';
+import { AccessGuard } from './access';
 import { AuditService } from './audit';
 import { Database } from './database';
 import { ENV, type Env } from './env';
@@ -16,8 +16,6 @@ import { RateLimiter } from './rate-limit';
 import { RedisClient } from './redis';
 
 const environment = { provide: ENV, useFactory: () => loadEnv() };
-/** Until the identity module exists, nobody can sign in. */
-const nobody = { provide: Authenticator, useValue: { authenticate: async () => null } };
 
 @Global()
 @Module({ providers: [environment], exports: [environment] })
@@ -40,7 +38,6 @@ class EnvironmentModule {}
     Outbox,
     RateLimiter,
     RedisClient,
-    nobody,
     // Guards run in this order.
     { provide: APP_GUARD, useClass: OriginGuard },
     { provide: APP_GUARD, useClass: AccessGuard },
