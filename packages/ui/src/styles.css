@@ -264,3 +264,53 @@ a {
   padding: 0.5rem 1rem;
   background: var(--wl-surface);
 }
+
+/* Read out, not shown. */
+.wl-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.wl-account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin-left: auto;
+}
+
+.wl-account .wl-field {
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.wl-entry {
+  width: 100%;
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 3rem 1.25rem;
+}
+
+.wl-entry .wl-main {
+  padding: 1.5rem;
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-radius);
+  background: var(--wl-surface);
+}
+
+.wl-brand {
+  margin: 0 0 1rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.wl-form {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0;
+}
