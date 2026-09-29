@@ -90,6 +90,36 @@ describe('shouldRetry', () => {
   });
 });
 
+describe('a session that is gone', () => {
+  const signedOut = new ApiError(401, 'not-signed-in');
+
+  it('is reported whether a query or a save found out', async () => {
+    const onSignedOut = jest.fn();
+    const client = createQueryClient({ onSignedOut });
+    const queryFn = jest.fn().mockRejectedValue(signedOut);
+    await expect(client.fetchQuery({ queryKey: ['x'], queryFn })).rejects.toBe(signedOut);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+    const save = client.getMutationCache().build(client, { mutationFn: queryFn });
+    await expect(save.execute(undefined)).rejects.toBe(signedOut);
+    expect(onSignedOut).toHaveBeenCalledTimes(2);
+    expect(onSignedOut).toHaveBeenLastCalledWith(client);
+  });
+
+  it('is not confused with a wrong password or a refusal', async () => {
+    const onSignedOut = jest.fn();
+    const client = createQueryClient({ onSignedOut });
+    for (const error of [
+      new ApiError(401, 'invalid-credentials'),
+      new ApiError(403, 'forbidden'),
+    ]) {
+      const queryFn = jest.fn().mockRejectedValue(error);
+      await expect(client.fetchQuery({ queryKey: [error.code], queryFn })).rejects.toBe(error);
+    }
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+});
+
 describe('while the browser is offline', () => {
   beforeEach(() => onlineManager.setOnline(false));
   afterEach(() => onlineManager.setOnline(true));
