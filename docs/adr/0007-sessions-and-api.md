@@ -23,8 +23,13 @@ Option 2.
 - Staff sessions end after 15 idle minutes or 12 hours. Patient sessions end after 30 idle
   minutes.
 - Passwords use Argon2id. Staff need a second step at sign-in. It is a mock: the code appears
-  on the `mock-partners` page.
-- Requests that change something must come from our own origin.
+  on the `mock-partners` page. Until the second step is done, the session opens nothing
+  except the sign-in routes themselves.
+- Five wrong passwords lock the account for 15 minutes. A locked account, a wrong password
+  and an unknown address get the same answer.
+- Requests that change something must come from our own origin: the `Origin` header has to
+  name one of the two web apps. Requests without the session cookie are exempt, because
+  there is nothing in them that another site's page could borrow.
 
 For the API:
 
@@ -35,6 +40,8 @@ For the API:
   have lower limits.
 - If Redis is down, ordinary limits are skipped and the failure is logged. Sign-in falls back
   to the failure count on the account.
+- The caller's address is taken from `X-Forwarded-For` only when the request comes from a
+  proxy listed in `TRUSTED_PROXIES`. Otherwise it is the address of the connection.
 
 ## Consequences
 

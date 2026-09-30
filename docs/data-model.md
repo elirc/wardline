@@ -54,6 +54,8 @@ erDiagram
   are `operator` accounts in a reserved group.
 - `sessions`: `token_hash`, `mfa_verified_at`, `expires_at`, `revoked_at`. The raw token exists
   only in the cookie.
+- `mfa_factors`: one row per account, with `code_hash`, `code_expires_at` and `attempts_left`.
+  The hash covers the session too, so a code works only in the sign-in it was sent for.
 - `staff_assignments`: `clinic_id`, `role`, `starts_on`, `ends_on`. One row per person, clinic
   and role.
 - `clinics`: `name`, `time_zone`, `status`.
