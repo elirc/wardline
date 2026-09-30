@@ -1,0 +1,159 @@
+import type { Me } from '@wardline/contracts';
+
+export interface Person {
+  email: string;
+  password: string;
+  me: Me;
+}
+
+type Answer = [status: number, body?: unknown];
+
+export const CODE = '246810';
+
+const NORTHSIDE = { id: 'g-1', slug: 'northside', name: 'Northside Health' };
+const HARBOUR = { id: 'c-1', name: 'Harbour Street', timeZone: 'America/Halifax', roles: [] };
+const MILL = { id: 'c-2', name: 'Mill Road', timeZone: 'America/Toronto', roles: [] };
+
+export const dana: Person = {
+  email: 'dana.okafor@example.com',
+  password: 'wardline-demo',
+  me: {
+    accountId: 'a-1',
+    kind: 'staff',
+    displayName: 'Dana Okafor',
+    group: NORTHSIDE,
+    clinics: [
+      { ...HARBOUR, roles: ['front_desk'] },
+      { ...MILL, roles: ['front_desk'] },
+    ],
+    permissions: ['patient:search', 'patient:read', 'clinic:read'],
+  },
+};
+
+export const sam: Person = {
+  email: 'sam.lindqvist@example.com',
+  password: 'wardline-demo',
+  me: {
+    accountId: 'a-2',
+    kind: 'staff',
+    displayName: 'Sam Lindqvist',
+    group: NORTHSIDE,
+    clinics: [{ ...MILL, roles: ['billing'] }],
+    permissions: ['charge:read', 'clinic:read'],
+  },
+};
+
+const problem = (status: number, code: string): Answer => [
+  status,
+  { type: 'about:blank', title: code, status, code },
+];
+
+/**
+ * Stands in for the API, as far as the browser can tell: sign-in in two steps, lock-out, reset
+ * links, and a session that can end at any moment. `routes` are answers for signed-in people.
+ */
+export function clinicSystem(people: Person[] = [dana, sam], routes: Record<string, unknown> = {}) {
+  // Copies, so that a changed password does not leak into the next test.
+  const accounts = people.map((one) => ({ ...one }));
+  let halfway: Person | undefined;
+  let current: Person | undefined;
+  let reachable = true;
+  const wrongPasswords = new Map<Person, number>();
+  let wrongCodes = 0;
+  const links = new Map<string, Person>();
+  const requests: { call: string; body: unknown }[] = [];
+
+  function answer(call: string, body: Record<string, string>): Answer {
+    const [, token] = /^POST \/api\/v1\/password-resets\/(.+)$/.exec(call) ?? [];
+    if (token) {
+      const owner = links.get(token);
+      if (!owner) return problem(404, 'password-reset-not-found');
+      links.delete(token);
+      owner.password = body.password!;
+      wrongPasswords.delete(owner);
+      current = halfway = undefined;
+      return [204];
+    }
+    switch (call) {
+      case 'GET /health/ready':
+        return [200, {}];
+      case 'POST /api/v1/session': {
+        const found = accounts.find(
+          ({ email, me }) => email === body.email && me.group.slug === body.group,
+        );
+        if (!found) return problem(401, 'invalid-credentials');
+        const wrong = wrongPasswords.get(found) ?? 0;
+        // A locked account answers like a wrong password.
+        if (wrong >= 5) return problem(401, 'invalid-credentials');
+        if (found.password !== body.password) {
+          wrongPasswords.set(found, wrong + 1);
+          return problem(401, 'invalid-credentials');
+        }
+        halfway = found;
+        wrongCodes = 0;
+        return [200, { status: 'mfa-required' }];
+      }
+      case 'POST /api/v1/session/mfa':
+        if (!halfway) return problem(401, 'not-signed-in');
+        if (body.code !== CODE) {
+          wrongCodes += 1;
+          if (wrongCodes < 5) return problem(422, 'mfa-code-wrong');
+          halfway = undefined;
+          return problem(422, 'mfa-code-spent');
+        }
+        current = halfway;
+        halfway = undefined;
+        return [200, { status: 'signed-in' }];
+      case 'GET /api/v1/session':
+        if (halfway) return problem(403, 'mfa-required');
+        return current ? [200, current.me] : problem(401, 'not-signed-in');
+      case 'DELETE /api/v1/session':
+        current = halfway = undefined;
+        return [204];
+      case 'POST /api/v1/password-resets':
+        return [202];
+      default:
+        if (!current) return problem(401, 'not-signed-in');
+        return call in routes ? [200, routes[call]] : problem(404, 'route-not-found');
+    }
+  }
+
+  globalThis.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    const call = `${init.method ?? 'GET'} ${url}`;
+    const body: unknown = init.body ? JSON.parse(init.body as string) : undefined;
+    requests.push({ call, body });
+    if (!reachable) throw new TypeError('Failed to fetch');
+    const [status, data] = answer(call, (body ?? {}) as Record<string, string>);
+    const text = data === undefined ? '' : JSON.stringify(data);
+    return { ok: status < 400, status, text: async () => text };
+  }) as unknown as typeof fetch;
+
+  return {
+    requests,
+    /** What was sent with every request to one route. */
+    sentTo: (call: string) => requests.filter((sent) => sent.call === call).map(({ body }) => body),
+    /** Somebody who signed in earlier and still has their cookie. */
+    signedIn(who: Person) {
+      current = accounts.find(({ email }) => email === who.email);
+    },
+    /** Somebody whose password was accepted, and who has not entered the code yet. */
+    halfwayIn(who: Person) {
+      halfway = accounts.find(({ email }) => email === who.email);
+    },
+    /** The session runs out, or an admin ends it. */
+    endSession() {
+      current = undefined;
+    },
+    /** The link in the email. */
+    resetLinkFor(who: Person) {
+      links.set(
+        'link-1',
+        accounts.find(({ email }) => email === who.email)!,
+      );
+      return '/reset-password/link-1';
+    },
+    setReachable(value: boolean) {
+      reachable = value;
+    },
+  };
+}
