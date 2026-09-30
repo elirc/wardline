@@ -1,13 +1,13 @@
 import '@wardline/ui/styles.css';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { createQueryClient } from '@wardline/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router';
+import { createSessionQueryClient } from './identity/session';
 import { routes } from './routes';
 
 const router = createBrowserRouter(routes);
-const queryClient = createQueryClient();
+const queryClient = createSessionQueryClient();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

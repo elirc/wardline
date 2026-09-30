@@ -1,22 +1,42 @@
 import { CrashNotice } from '@wardline/ui';
 import type { RouteObject } from 'react-router';
 import { HomePage } from './HomePage';
+import { EntryLayout } from './identity/EntryLayout';
+import { RequireSession } from './identity/session';
+import { SignInPage } from './identity/SignInPage';
 import { Layout } from './Layout';
+import type { NavItem } from './navigation';
 import { NotFoundPage } from './NotFoundPage';
 
-export const routes: RouteObject[] = [
-  {
-    element: <Layout />,
-    // The outer one is for a crash in the layout. The inner one keeps the navigation on screen.
-    errorElement: <CrashNotice />,
-    children: [
-      {
-        errorElement: <CrashNotice />,
-        children: [
-          { index: true, element: <HomePage /> },
-          { path: '*', element: <NotFoundPage /> },
-        ],
-      },
-    ],
-  },
+/** Screens for signed-in people. Each domain adds its own. */
+const SCREENS: RouteObject[] = [
+  { index: true, element: <HomePage /> },
+  { path: '*', element: <NotFoundPage /> },
 ];
+
+/** The whole app. Tests pass their own screens and links to try the shell around them. */
+export function appRoutes(screens = SCREENS, items?: NavItem[]): RouteObject[] {
+  return [
+    {
+      // For a crash in a layout. The one further in keeps the navigation on screen.
+      errorElement: <CrashNotice />,
+      children: [
+        {
+          element: <EntryLayout />,
+          children: [{ path: 'sign-in', element: <SignInPage /> }],
+        },
+        {
+          element: <RequireSession />,
+          children: [
+            {
+              element: <Layout items={items} />,
+              children: [{ errorElement: <CrashNotice />, children: screens }],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+}
+
+export const routes = appRoutes();
