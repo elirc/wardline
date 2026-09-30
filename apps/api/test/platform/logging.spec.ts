@@ -70,4 +70,17 @@ describe('what an error leaves in the log', () => {
       err: { type: 'Error', message: 'no such queue', cause: { message: 'too far' } },
     });
   });
+
+  it('hides the token of a reset link in the request log', () => {
+    const { serializers } = loggerOptions(loadEnv()).pinoHttp as Options;
+    const request = { id: '1', method: 'POST', url: '/api/v1/password-resets/s3cret-token?x=1' };
+    expect(serializers?.req?.(request)).toEqual({
+      id: '1',
+      method: 'POST',
+      path: '/api/v1/password-resets/[token]',
+    });
+    expect(serializers?.req?.({ ...request, url: '/api/v1/password-resets' })).toMatchObject({
+      path: '/api/v1/password-resets',
+    });
+  });
 });

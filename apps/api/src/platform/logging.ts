@@ -5,6 +5,8 @@ import type { Env } from './env';
 
 const FRAME = /^\s+at /;
 const DATABASE_ERROR = /^(Prisma|DriverAdapterError|DatabaseError)/;
+/** The one path that carries a secret. Whoever reads the log must not be able to use the link. */
+const RESET_TOKEN = /(\/password-resets\/)[^/]+/;
 
 /**
  * An error as it may appear in a log. Prisma puts rows and arguments in its messages, and a
@@ -74,7 +76,7 @@ export function loggerOptions(env: Env): Params {
         req: (request: { id: string; method: string; url: string }) => ({
           id: request.id,
           method: request.method,
-          path: request.url.split('?')[0],
+          path: request.url.split('?')[0]?.replace(RESET_TOKEN, '$1[token]'),
         }),
         res: (response: { statusCode: number }) => ({ status: response.statusCode }),
       },
