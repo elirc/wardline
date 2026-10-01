@@ -12,6 +12,7 @@ export interface EventPayloads {
    */
   'account.password-reset-requested': { accountId: string; invitation?: boolean };
   'staff.assignment-changed': { staffMemberId: string; clinicId: string };
+  'patient.registered': { patientId: string; clinicId: string };
 }
 
 export type EventType = keyof EventPayloads;

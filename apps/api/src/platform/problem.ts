@@ -28,6 +28,8 @@ export class ProblemError extends Error {
     readonly code: string,
     readonly detail?: string,
     readonly fields?: Problem['fields'],
+    /** Extra members of the body (RFC 9457, section 3.2). IDs and facts, never input. */
+    readonly extensions?: Readonly<Record<string, unknown>>,
   ) {
     super(detail ?? code);
   }
@@ -41,8 +43,8 @@ export const unprocessable = (code: string, detail?: string) => new ProblemError
 
 function describe(error: unknown): Omit<Problem, 'type' | 'title'> {
   if (error instanceof ProblemError) {
-    const { status, code, detail, fields } = error;
-    return { status, code, ...(detail && { detail }), ...(fields && { fields }) };
+    const { status, code, detail, fields, extensions } = error;
+    return { ...extensions, status, code, ...(detail && { detail }), ...(fields && { fields }) };
   }
   if (error instanceof HttpException) {
     const status = error.getStatus();
