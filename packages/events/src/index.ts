@@ -6,6 +6,8 @@ export interface EventPayloads {
   'account.locked': { accountId: string };
   /** A sign-in is waiting for its second step. The code is made when this is handled. */
   'account.mfa-code-requested': { accountId: string; sessionId: string };
+  /** Someone asked for a link to choose a password. The link is made when this is handled. */
+  'account.password-reset-requested': { accountId: string };
   'staff.assignment-changed': { staffMemberId: string; clinicId: string };
 }
 
