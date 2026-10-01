@@ -1,16 +1,63 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
+import {
+  patientSearchRequest,
+  registerPatientRequest,
+  updatePatientDemographicsRequest,
+  updatePatientIdentityRequest,
+  type PatientSearchRequest,
+  type RegisterPatientRequest,
+  type UpdatePatientDemographicsRequest,
+  type UpdatePatientIdentityRequest,
+} from '@wardline/contracts';
 import { Ctx, RequirePermission } from '../../platform/access';
 import type { TenantContext } from '../../platform/context';
-import { IdParam } from '../../platform/validation';
+import { IdParam, ZodBody } from '../../platform/validation';
 import { PatientsService } from './patients.service';
 
 @Controller('patients')
 export class PatientsController {
   constructor(private readonly patients: PatientsService) {}
 
+  // A POST, so that names and birth dates stay out of access logs.
+  @RequirePermission('patient:search')
+  @Post('search')
+  @HttpCode(200)
+  search(@Ctx() ctx: TenantContext, @ZodBody(patientSearchRequest) body: PatientSearchRequest) {
+    return this.patients.search(ctx, body);
+  }
+
+  @RequirePermission('patient:create')
+  @Post()
+  register(
+    @Ctx() ctx: TenantContext,
+    @ZodBody(registerPatientRequest) body: RegisterPatientRequest,
+  ) {
+    return this.patients.register(ctx, body);
+  }
+
   @RequirePermission('patient:read')
   @Get(':id')
   read(@Ctx() ctx: TenantContext, @IdParam() id: string) {
     return this.patients.read(ctx, id);
+  }
+
+  @RequirePermission('patient:update')
+  @Patch(':id/identity')
+  updateIdentity(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @ZodBody(updatePatientIdentityRequest) body: UpdatePatientIdentityRequest,
+  ) {
+    return this.patients.updateIdentity(ctx, id, body);
+  }
+
+  @RequirePermission('patient.demographics:update')
+  @Patch(':id/demographics')
+  updateDemographics(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @ZodBody(updatePatientDemographicsRequest) body: UpdatePatientDemographicsRequest,
+  ) {
+    return this.patients.updateDemographics(ctx, id, body);
   }
 }
