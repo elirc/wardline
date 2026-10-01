@@ -1,7 +1,10 @@
+import { PASSWORD_RESET_PATH } from '@wardline/contracts';
 import { CrashNotice } from '@wardline/ui';
 import type { RouteObject } from 'react-router';
 import { HomePage } from './HomePage';
 import { EntryLayout } from './identity/EntryLayout';
+import { ForgotPasswordPage } from './identity/ForgotPasswordPage';
+import { ResetPasswordPage } from './identity/ResetPasswordPage';
 import { RequireSession } from './identity/session';
 import { SignInPage } from './identity/SignInPage';
 import { Layout } from './Layout';
@@ -23,7 +26,12 @@ export function appRoutes(screens = SCREENS, items?: NavItem[]): RouteObject[] {
       children: [
         {
           element: <EntryLayout />,
-          children: [{ path: 'sign-in', element: <SignInPage /> }],
+          children: [
+            { path: 'sign-in', element: <SignInPage /> },
+            { path: 'forgot-password', element: <ForgotPasswordPage /> },
+            // The API writes this address into the email.
+            { path: `${PASSWORD_RESET_PATH}/:token`, element: <ResetPasswordPage /> },
+          ],
         },
         {
           element: <RequireSession />,
