@@ -11,7 +11,7 @@ import {
   TextField,
 } from '@wardline/ui';
 import { useRef, useState } from 'react';
-import { Navigate, useLocation } from 'react-router';
+import { Link, Navigate, useLocation } from 'react-router';
 import { confirmCode, signIn, type Credentials } from './api';
 import { refreshSession, useSessionState, type SignInState } from './session';
 
@@ -73,6 +73,9 @@ export function SignInPage() {
         state?.notice && !restarted && <Notice>{ARRIVALS[state.notice]}</Notice>
       )}
       <PasswordStep focusFirst={restarted !== undefined} onCodeNeeded={() => setStep('code')} />
+      <p>
+        <Link to="/forgot-password">Forgot your password?</Link>
+      </p>
     </>
   );
 }
