@@ -21,11 +21,24 @@ describe('password resets', () => {
   let group: ClinicGroup;
   let account: Account;
   const sent: OutgoingMessage[] = [];
+  const keys: string[] = [];
   const gateway = {
-    send: async (message: OutgoingMessage) => {
+    /** The provider takes the next message, and we never hear that it did. */
+    loseNextAnswer: false,
+    send: async (message: OutgoingMessage, key: string) => {
       sent.push(message);
+      keys.push(key);
+      if (gateway.loseNextAnswer) {
+        gateway.loseNextAnswer = false;
+        throw new Error('The message provider answered 503');
+      }
     },
   };
+  /** Moves every link so far into the past, beyond the two quiet minutes. */
+  const minutesPass = (minutes: number) =>
+    t.prisma.passwordReset.updateMany({
+      data: { createdAt: new Date(Date.now() - minutes * 60_000) },
+    });
 
   const ask = (body: object, from = nextAddress()) =>
     t.http().post(RESETS).set('X-Forwarded-For', from).send(body);
@@ -53,6 +66,7 @@ describe('password resets', () => {
   beforeEach(async () => {
     await t.reset();
     sent.length = 0;
+    keys.length = 0;
     group = await t.make.group({ slug: 'north-shore' });
     ({ account } = await t.make.staff(group, [], { email: 'nurse@example.com', passwordHash }));
   });
@@ -128,10 +142,58 @@ describe('password resets', () => {
 
   it('stops older links when one is used', async () => {
     const older = await linkFor();
+    await minutesPass(3);
     const newer = await linkFor();
     await choose(newer).expect(204);
     await choose(older, 'an attacker with an old email').expect(404);
     await signIn(NEW).expect(200);
+  });
+
+  it('answers both when two links of one account are used at the same moment', async () => {
+    const first = await linkFor();
+    await minutesPass(3);
+    const second = await linkFor();
+    expect(second).not.toBe(first);
+    const both = await Promise.all([choose(first), choose(second, 'the other long password')]);
+    // One of them wins, and the other is told that its link is spent. Neither gets a 500.
+    expect(both.map((response) => response.status).sort()).toEqual([204, 404]);
+  });
+
+  it('sends a working link every time, also when a job is repeated', async () => {
+    await ask({ group: group.slug, email: account.email }).expect(202);
+    gateway.loseNextAnswer = true;
+    await expect(t.flushEvents()).rejects.toThrow('503');
+    await t.flushEvents();
+
+    expect(sent).toHaveLength(2);
+    // With one key for both, a provider that took the first would drop the second.
+    expect(keys[0]).not.toBe(keys[1]);
+    // The first message did arrive, so its link has to work.
+    await choose(tokenIn(sent[0])).expect(204);
+    await signIn(NEW).expect(200);
+    await choose(tokenIn(sent[1]), 'the other long password').expect(404);
+  });
+
+  it('sends one message per account in two minutes, whoever asks and from wherever', async () => {
+    const body = { group: group.slug, email: account.email };
+    for (let n = 0; n < 4; n += 1) await ask(body).expect(202);
+    await t.flushEvents();
+    await ask(body).expect(202);
+    await t.flushEvents();
+    expect(sent).toHaveLength(1);
+    // Requests that were not answered do not push the next message further away.
+    expect(await t.prisma.passwordReset.count()).toBe(1);
+
+    const colleague = await t.make.staff(group, [], { email: 'colleague@example.com' });
+    await ask({ ...body, email: colleague.account.email }).expect(202);
+    await t.flushEvents();
+    expect(sent.map((message) => message.to)).toEqual([account.email, colleague.account.email]);
+
+    await minutesPass(3);
+    await ask(body).expect(202);
+    await t.flushEvents();
+    expect(sent).toHaveLength(3);
+    await choose(tokenIn(sent[0])).expect(204);
   });
 
   it('ends a lock, because the person has shown they read the mailbox', async () => {
@@ -167,30 +229,63 @@ describe('password resets', () => {
     await signIn(NEW, 'patient@example.com', 'portal').expect(200, { status: 'signed-in' });
   });
 
-  it('lets another module invite someone, within its own clinic group', async () => {
-    const invited = await t.prisma.account.create({
-      data: { clinicGroupId: group.id, kind: 'staff', email: 'new.nurse@example.com' },
-    });
-    const send = (groupId: string) => {
+  describe('an invitation from another module', () => {
+    const invite = (groupId: string, accountId: string) => {
       const ctx = systemContext(groupId, 'test');
       return t.app
         .get(Database)
-        .transaction(ctx, (tx) => t.app.get(IdentityService).sendPasswordLink(ctx, tx, invited.id));
+        .transaction(ctx, (tx) => t.app.get(IdentityService).sendPasswordLink(ctx, tx, accountId));
     };
+    const invited = () =>
+      t.prisma.account.create({
+        data: { clinicGroupId: group.id, kind: 'staff', email: 'new.nurse@example.com' },
+      });
 
-    const elsewhere = await t.make.group();
-    await send(elsewhere.id);
-    await t.flushEvents();
-    expect(sent).toEqual([]);
+    it('says what it is, lasts seven days, and makes the account active', async () => {
+      const { id, email } = await invited();
+      await invite(group.id, id);
+      await t.flushEvents();
 
-    await send(group.id);
-    await t.flushEvents();
-    expect(sent).toMatchObject([{ to: 'new.nurse@example.com' }]);
-    await signIn(NEW, invited.email).expect(401);
-    await choose(tokenIn(sent[0])).expect(204);
-    const { status } = await t.prisma.account.findUniqueOrThrow({ where: { id: invited.id } });
-    expect(status).toBe('active');
-    await signIn(NEW, invited.email).expect(200);
+      expect(sent).toMatchObject([{ to: email, subject: 'Your Wardline account is ready' }]);
+      expect(sent[0]?.body).toContain('seven days');
+      const [link] = await t.prisma.passwordReset.findMany();
+      const days = (link!.expiresAt.getTime() - Date.now()) / (24 * 3_600_000);
+      expect(days).toBeGreaterThan(6.99);
+      expect(days).toBeLessThanOrEqual(7);
+
+      await signIn(NEW, email).expect(401);
+      await choose(tokenIn(sent[0])).expect(204);
+      const { status } = await t.prisma.account.findUniqueOrThrow({ where: { id } });
+      expect(status).toBe('active');
+      await signIn(NEW, email).expect(200);
+    });
+
+    it('can be sent again at once, and both links work until one is used', async () => {
+      const { id } = await invited();
+      await invite(group.id, id);
+      await invite(group.id, id);
+      await t.flushEvents();
+      expect(sent).toHaveLength(2);
+      await choose(tokenIn(sent[0])).expect(204);
+      await choose(tokenIn(sent[1]), 'the other long password').expect(404);
+    });
+
+    it('reaches nobody in another clinic group', async () => {
+      const { id } = await invited();
+      const elsewhere = await t.make.group();
+      await invite(elsewhere.id, id);
+      await t.flushEvents();
+      expect(sent).toEqual([]);
+      expect(await t.prisma.passwordReset.count()).toBe(0);
+    });
+
+    it('is the ordinary message, for one hour, when the account is already active', async () => {
+      await invite(group.id, account.id);
+      await t.flushEvents();
+      expect(sent).toMatchObject([{ subject: 'Choose a new Wardline password' }]);
+      const [link] = await t.prisma.passwordReset.findMany();
+      expect(link!.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(3_600_000);
+    });
   });
 
   it('allows five requests a minute from one address', async () => {

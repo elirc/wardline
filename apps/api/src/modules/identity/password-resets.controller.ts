@@ -7,6 +7,7 @@ import {
 } from '@wardline/contracts';
 import type { Request } from 'express';
 import { Public } from '../../platform/access';
+import { callerOf } from '../../platform/rate-limit';
 import { ZodBody } from '../../platform/validation';
 import { PasswordResetService } from './password-resets.service';
 
@@ -22,7 +23,7 @@ export class PasswordResetController {
     @ZodBody(passwordResetRequest) body: PasswordResetRequest,
     @Req() request: Request,
   ) {
-    await this.resets.request(body, request.ip ?? 'unknown');
+    await this.resets.request(body, callerOf(request.ip));
   }
 
   @Post(':token')

@@ -23,11 +23,22 @@ export class IdentityService {
   }
 
   /**
-   * Emails the account a link for choosing a password, for example to someone who has just
-   * been invited. Using the link makes an invited account active. The message leaves after
-   * the transaction commits.
+   * Invites an account: emails it a link for choosing its first password. Meant for an
+   * account with the status `invited`, in the caller's clinic group.
+   *
+   * - The message says that an account has been made, and the link works once, for seven
+   *   days. Using it sets the password and makes the account `active`.
+   * - Calling this again sends another invitation at once. The earlier link keeps working
+   *   until one of them is used.
+   * - For an account that is already `active`, the person gets the ordinary "choose a new
+   *   password" message instead, with a link that lasts one hour. A `disabled` account, or
+   *   one in another clinic group, gets nothing.
+   * - The message leaves after the transaction commits, from the worker.
    */
   async sendPasswordLink(ctx: TenantContext, tx: Db, accountId: string): Promise<void> {
-    await this.outbox.publish(ctx, tx, 'account.password-reset-requested', { accountId });
+    await this.outbox.publish(ctx, tx, 'account.password-reset-requested', {
+      accountId,
+      invitation: true,
+    });
   }
 }

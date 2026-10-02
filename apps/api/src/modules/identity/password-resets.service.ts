@@ -48,17 +48,18 @@ export class PasswordResetService {
 
     await this.db.unscoped.$transaction(async (tx) => {
       const usedAt = new Date();
-      // Two requests with the same link wait here for each other, and the second finds it used.
-      const mine = await tx.passwordReset.updateMany({
-        where: { id: reset.id, usedAt: null },
-        data: { usedAt },
-      });
+      // The account first. Two links of one account used together then wait for each other
+      // here, in one order, and the second finds its link already spent.
       // Whoever reads the mailbox owns the account, so a lock ends and an invitation is accepted.
       const changed = await tx.account.updateMany({
         where: { id: accountId, status: { not: 'disabled' } },
         data: { passwordHash, failedAttempts: 0, lockedUntil: null, status: 'active' },
       });
-      if (mine.count === 0 || changed.count === 0) throw notFound('password-reset');
+      const mine = await tx.passwordReset.updateMany({
+        where: { id: reset.id, usedAt: null },
+        data: { usedAt },
+      });
+      if (changed.count === 0 || mine.count === 0) throw notFound('password-reset');
       // Older links of the account stop working too.
       await tx.passwordReset.updateMany({ where: { accountId, usedAt: null }, data: { usedAt } });
       await this.sessions.endAll(tx, accountId);
