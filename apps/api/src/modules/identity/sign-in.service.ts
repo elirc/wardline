@@ -10,6 +10,14 @@ import { Passwords } from './passwords';
 import { hashCode, sameHash } from './secrets';
 import { awaitsMfa, mfaRequired, SessionService, type LiveSession } from './sessions';
 
+/*
+ * LOCK ORDER. A transaction that writes to more than one identity table writes to the
+ * account's row first, and to its factor, sessions and reset links after that. Sign-in, the
+ * second step and a password reset then queue on the account and can never wait for each
+ * other in a circle. A transaction that touches only one of the other tables needs no lock
+ * on the account.
+ */
+
 /** Wardline's own operations staff have their accounts in this group. */
 export const OPERATIONS_GROUP = 'wardline-operations';
 
@@ -105,7 +113,9 @@ export class SignInService {
     const where = { clinicGroupId: account.clinicGroupId, accountId: account.id };
 
     const outcome = await this.db.unscoped.$transaction(async (tx) => {
-      // Counting the try first locks the row, so two guesses at once cannot share one try.
+      // The account's row first, as everywhere in this module (see LOCK ORDER below). It also
+      // makes two guesses at once wait for each other, so they cannot share one try.
+      await tx.account.updateMany({ where: { id: account.id }, data: { updatedAt: new Date() } });
       const { count } = await tx.mfaFactor.updateMany({
         where: { ...where, attemptsLeft: { gt: 0 }, codeExpiresAt: { gt: new Date() } },
         data: { attemptsLeft: { decrement: 1 } },
