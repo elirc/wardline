@@ -9,9 +9,17 @@ const PASSWORD = 'correct horse battery staple';
 const SESSION = '/api/v1/session';
 
 const sent: OutgoingMessage[] = [];
+const keys: string[] = [];
 const gateway = {
-  send: async (message: OutgoingMessage) => {
+  /** The provider takes the next message, and we never hear that it did. */
+  loseNextAnswer: false,
+  send: async (message: OutgoingMessage, key: string) => {
     sent.push(message);
+    keys.push(key);
+    if (gateway.loseNextAnswer) {
+      gateway.loseNextAnswer = false;
+      throw new Error('The message provider answered 503');
+    }
   },
 };
 const codeIn = (message?: OutgoingMessage) => /\b\d{6}\b/.exec(message?.body ?? '')?.[0] ?? '';
@@ -59,6 +67,7 @@ describe('signing in', () => {
   beforeEach(async () => {
     await t.reset();
     sent.length = 0;
+    keys.length = 0;
     group = await t.make.group({ slug: 'north-shore', name: 'North Shore' });
     const clinic = await t.make.clinic(group, { name: 'Harbour' });
     ({ account } = await t.make.staff(group, [{ clinic, role: 'nurse' }], {
@@ -171,12 +180,20 @@ describe('signing in', () => {
     await api.signIn(good()).expect(200);
   });
 
-  it('locks once when wrong passwords arrive together', async () => {
-    const tries = Array.from({ length: 8 }, () => api.signIn({ ...good(), password: 'wrong' }));
-    for (const response of await Promise.all(tries)) expect(response.status).toBe(401);
+  it('lets nobody in once the account has locked, however many arrive together', async () => {
+    // Twenty wrong passwords, and the right one behind them. All of them read the account
+    // before any password is checked, so only a second look can stop the last one.
+    const wrong = Array.from({ length: 20 }, () => api.signIn({ ...good(), password: 'wrong' }));
+    const responses = await Promise.all([...wrong, api.signIn(good())]);
 
+    expect(responses.map((response) => response.status)).toEqual(Array(21).fill(401));
+    expect(await t.prisma.session.count()).toBe(0);
+    // Failures that arrive after the lock neither lock again nor count towards the next one.
     expect(await t.prisma.outboxEvent.count({ where: { type: 'account.locked' } })).toBe(1);
-    await api.signIn(good()).expect(401);
+    const { failedAttempts } = await t.prisma.account.findUniqueOrThrow({
+      where: { id: account.id },
+    });
+    expect(failedAttempts).toBe(0);
   });
 
   it('forgets earlier failures after a complete sign-in', async () => {
@@ -186,7 +203,7 @@ describe('signing in', () => {
     await api.signIn(good()).expect(200);
   });
 
-  it('ends the session after five wrong codes, and counts them as one failure', async () => {
+  it('counts every wrong code as a failure, and locks at the fifth', async () => {
     const cookie = cookieOf(await api.signIn(good()));
     await t.flushEvents();
     const wrong = codeIn(sent[0]) === '111111' ? '222222' : '111111';
@@ -197,10 +214,41 @@ describe('signing in', () => {
     expect((await api.mfa(cookie, wrong).expect(422)).body.code).toBe('mfa-code-spent');
     await api.mfa(cookie, codeIn(sent[0])).expect(401);
     await api.me(cookie).expect(401);
-    const { failedAttempts } = await t.prisma.account.findUniqueOrThrow({
-      where: { id: account.id },
-    });
-    expect(failedAttempts).toBe(1);
+    expect(await t.prisma.outboxEvent.count({ where: { type: 'account.locked' } })).toBe(1);
+    await api.signIn(good()).expect(401);
+  });
+
+  it('does not hand out new guesses to someone who signs in again', async () => {
+    const guess = async (cookie: string) => {
+      const wrong = codeIn(sent.at(-1)) === '111111' ? '222222' : '111111';
+      return (await api.mfa(cookie, wrong).expect(422)).body.code;
+    };
+    const first = cookieOf(await api.signIn(good()));
+    await t.flushEvents();
+    for (let n = 0; n < 4; n += 1) expect(await guess(first)).toBe('mfa-code-wrong');
+
+    // Stopping one short and starting again does not start the count again.
+    const second = cookieOf(await api.signIn(good()).expect(200));
+    await t.flushEvents();
+    expect(await guess(second)).toBe('mfa-code-spent');
+    await api.mfa(second, codeIn(sent.at(-1))).expect(401);
+    await api.signIn(good()).expect(401);
+    const locked = await t.prisma.account.findUniqueOrThrow({ where: { id: account.id } });
+    expect(locked.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('sends a repeated job as a new message, because it carries a new code', async () => {
+    const cookie = cookieOf(await api.signIn(good()));
+    gateway.loseNextAnswer = true;
+    await expect(t.flushEvents()).rejects.toThrow('503');
+    await t.flushEvents();
+
+    expect(sent).toHaveLength(2);
+    expect(codeIn(sent[0])).not.toBe(codeIn(sent[1]));
+    // With one key for both, a provider that took the first would drop the second.
+    expect(keys[0]).not.toBe(keys[1]);
+    expect((await api.mfa(cookie, codeIn(sent[0])).expect(422)).body.code).toBe('mfa-code-wrong');
+    await api.mfa(cookie, codeIn(sent[1])).expect(200);
   });
 
   it('refuses a code after ten minutes', async () => {
@@ -328,6 +376,29 @@ describe('signing in, when things around the API are not as usual', () => {
     // Whatever address the caller claims, the limit follows the one it really came from.
     for (let n = 0; n < 10; n += 1) await signIn({ ...good, email: `n${n}@example.com` });
     await signIn(good).expect(429);
+  });
+
+  it('refuses a password that was changed while it was being checked', async () => {
+    t = await startApp({ replace: [[MessageGateway, gateway]] });
+    const app = t;
+    const good = await nurse(app);
+    const passwords = app.app.get(Passwords);
+    const check = passwords.matches.bind(passwords);
+    // A password reset lands between the check and the session.
+    jest.spyOn(passwords, 'matches').mockImplementationOnce(async (stored, password) => {
+      const right = await check(stored, password);
+      const passwordHash = await passwords.hash('chosen through a reset link');
+      await app.prisma.account.updateMany({ data: { passwordHash } });
+      return right;
+    });
+
+    const response = await client(app).signIn(good).expect(401);
+    expect(response.body.code).toBe('invalid-credentials');
+    expect(await app.prisma.session.count()).toBe(0);
+    await client(app).signIn(good).expect(401);
+    await client(app)
+      .signIn({ ...good, password: 'chosen through a reset link' })
+      .expect(200);
   });
 
   it('falls back to the lock on the account when Redis is down', async () => {

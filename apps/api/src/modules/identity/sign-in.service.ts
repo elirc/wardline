@@ -60,13 +60,23 @@ export class SignInService {
     }
 
     const previous = await this.sessions.find(replaces);
-    return this.db.unscoped.$transaction(async (tx) => {
+    const opened = await this.db.unscoped.$transaction(async (tx) => {
+      // The password check took a while, and other sign-ins ran beside it. This write waits
+      // for theirs and then looks again: the account may be locked by now, or its password
+      // may have been changed. Either way what was checked is no longer good enough.
+      const { count } = await tx.account.updateMany({
+        where: {
+          id: account.id,
+          status: 'active',
+          passwordHash: account.passwordHash,
+          ...UNLOCKED(),
+        },
+        data: account.kind === 'patient' ? { failedAttempts: 0 } : { updatedAt: new Date() },
+      });
+      if (count === 0) return null;
       if (previous) await this.sessions.end(tx, previous.id);
       const { token, sessionId } = await this.sessions.open(tx, account, found.clinicGroupId);
-      if (account.kind === 'patient') {
-        await tx.account.update({ where: { id: account.id }, data: { failedAttempts: 0 } });
-        return { status: 'signed-in' as const, token };
-      }
+      if (account.kind === 'patient') return { status: 'signed-in' as const, token };
       // Any earlier code stops working now. The worker makes the new one when it sends it, so
       // the outbox holds only IDs.
       const blank = { codeHash: null, codeExpiresAt: null, attemptsLeft: 0 };
@@ -82,6 +92,8 @@ export class SignInService {
       });
       return { status: 'mfa-required' as const, token };
     });
+    if (!opened) throw invalidCredentials();
+    return opened;
   }
 
   /** The second step. The outcome is committed before it is reported, so a wrong try counts. */
@@ -101,18 +113,20 @@ export class SignInService {
       const factor = await tx.mfaFactor.findUnique({ where: { clinicGroupId_accountId: where } });
       // The code has not been sent yet, so nobody can know it.
       if (!factor?.codeHash) return 'wrong';
-      if (count === 1 && sameHash(factor.codeHash, hashCode(session.id, code))) {
+      const current = await tx.account.findUniqueOrThrow({ where: { id: account.id } });
+      const usable = count === 1 && !isLocked(current);
+      if (usable && sameHash(factor.codeHash, hashCode(session.id, code))) {
         const mfaVerifiedAt = new Date();
         await tx.session.update({ where: { id: session.id }, data: { mfaVerifiedAt } });
         await tx.mfaFactor.updateMany({ where, data: { codeHash: null, attemptsLeft: 0 } });
         await tx.account.update({ where: { id: account.id }, data: { failedAttempts: 0 } });
         return 'right';
       }
-      if (count === 1 && factor.attemptsLeft > 0) return 'wrong';
+      // A wrong code weighs as much as a wrong password. Otherwise someone who knows the
+      // password could stop at four guesses and sign in again for four more, without end.
+      const locked = usable && (await this.recordFailure(tx, account));
+      if (usable && !locked && factor.attemptsLeft > 0) return 'wrong';
       await this.sessions.end(tx, session.id);
-      // Five wrong codes weigh as much as one wrong password. Otherwise someone who knows the
-      // password could keep signing in for five fresh guesses each time.
-      if (count === 1) await this.recordFailure(tx, account);
       return 'spent';
     });
     if (outcome !== 'right') throw unprocessable(`mfa-code-${outcome}`);
@@ -191,19 +205,28 @@ export class SignInService {
     return found ? { account: found, clinicGroupId: target.id } : null;
   }
 
-  /** Counts a failure, and locks the account at the fifth. The row lock makes the count exact. */
-  private async recordFailure(tx: Db, account: Account): Promise<void> {
-    const { failedAttempts } = await tx.account.update({
-      where: { id: account.id },
+  /**
+   * Counts a failure, and locks the account at the fifth. Returns whether it is locked now.
+   * The first write takes the row lock, so failures that arrive together are counted one by
+   * one, and those that arrive after the lock change nothing.
+   */
+  private async recordFailure(tx: Db, account: Account): Promise<boolean> {
+    const counted = await tx.account.updateMany({
+      where: { id: account.id, ...UNLOCKED() },
       data: { failedAttempts: { increment: 1 } },
     });
-    if (failedAttempts < MAX_FAILURES) return;
+    if (counted.count === 0) return true;
+    const { failedAttempts } = await tx.account.findUniqueOrThrow({ where: { id: account.id } });
+    if (failedAttempts < MAX_FAILURES) return false;
     await tx.account.update({
       where: { id: account.id },
       data: { failedAttempts: 0, lockedUntil: new Date(Date.now() + LOCK_MS) },
     });
     await this.outbox.publish(account, tx, 'account.locked', { accountId: account.id });
+    return true;
   }
 }
 
 const isLocked = ({ lockedUntil }: Account) => !!lockedUntil && lockedUntil > new Date();
+/** The same, as a filter. */
+const UNLOCKED = () => ({ OR: [{ lockedUntil: null }, { lockedUntil: { lte: new Date() } }] });
