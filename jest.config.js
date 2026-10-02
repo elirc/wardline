@@ -52,7 +52,7 @@ module.exports = {
     },
     {
       displayName: 'web',
-      testEnvironment: 'jsdom',
+      testEnvironment: '<rootDir>/scripts/jest/jsdom-environment.js',
       testMatch: [
         '<rootDir>/apps/*-web/src/**/*.spec.tsx',
         '<rootDir>/packages/ui/src/**/*.spec.tsx',
