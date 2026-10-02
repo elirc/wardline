@@ -3,6 +3,9 @@
 Smaller calls that did not need an [ADR](adr/README.md), newest last. If one turns out to be
 wrong, add a new entry and leave the old one in place.
 
+Numbers are handed out to engineers in blocks, so that two pull requests cannot take the same
+one. Gaps in the numbering are normal.
+
 | # | Decision | Why |
 | --- | --- | --- |
 | D1 | Versions are pinned as listed in [architecture](architecture.md#versions) | The newest TypeScript, NestJS, Prisma and React Router do not work with the rest of the toolchain or with Node 22.16 |
@@ -38,3 +41,4 @@ wrong, add a new entry and leave the old one in place.
 | D31 | The hash of a reset link is committed by itself before the message is sent, and each try of the job sends its own link under its own key | A send can look failed after the provider took the message. That link is in a mailbox, so it has to work. Unlike codes (D28), several links can be good at once, so nobody has to know which is the newest |
 | D32 | One reset message per account in two minutes, counted from `password_resets` in the worker. `password_resets.event_id` tells a repeated job from a new request | The limit per address does not protect one mailbox from many addresses, and it is gone when Redis is. Counting in the worker keeps the 202 the same for everyone. If several requests for one account are handled at the very same moment, more than one message can leave |
 | D33 | `sendPasswordLink` is an invitation: its own wording, a link for seven days, and no two-minute limit. An invited person who asks on the sign-in page gets the ordinary one-hour link, which activates the account too | An invitation is often opened the next morning, and it comes from an admin, who may send it again at once |
+| D34 | A transaction that writes to several identity tables writes to the account's row first | Sign-in took the account and then the factor, the second step took them the other way round, and two requests at once could wait for each other until PostgreSQL ended one with an error. One order everywhere means they queue |

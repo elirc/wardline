@@ -48,8 +48,8 @@ export class PasswordResetService {
 
     await this.db.unscoped.$transaction(async (tx) => {
       const usedAt = new Date();
-      // The account first. Two links of one account used together then wait for each other
-      // here, in one order, and the second finds its link already spent.
+      // The account first, by the lock order in sign-in.service.ts. Two links of one account
+      // used together then wait for each other here, and the second finds its link spent.
       // Whoever reads the mailbox owns the account, so a lock ends and an invitation is accepted.
       const changed = await tx.account.updateMany({
         where: { id: accountId, status: { not: 'disabled' } },

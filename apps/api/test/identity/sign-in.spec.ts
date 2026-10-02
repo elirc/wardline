@@ -181,12 +181,33 @@ describe('signing in', () => {
   });
 
   it('lets nobody in once the account has locked, however many arrive together', async () => {
-    // Twenty wrong passwords, and the right one behind them. All of them read the account
-    // before any password is checked, so only a second look can stop the last one.
-    const wrong = Array.from({ length: 20 }, () => api.signIn({ ...good(), password: 'wrong' }));
-    const responses = await Promise.all([...wrong, api.signIn(good())]);
+    // Twenty wrong passwords and the right one, all sent at once. Every one of them reads the
+    // account before any password is checked, so only a second look can stop the right one.
+    // Its check is held back until the others are answered, so that it is certain to come
+    // after the lock and the test cannot pass or fail by the order they happen to finish in.
+    const passwords = t.app.get(Passwords);
+    const check = passwords.matches.bind(passwords);
+    let othersAnswered!: () => void;
+    const waiting = new Promise<void>((resolve) => (othersAnswered = resolve));
+    const held = jest.spyOn(passwords, 'matches').mockImplementation(async (stored, password) => {
+      const right = await check(stored, password);
+      if (password === PASSWORD) await waiting;
+      return right;
+    });
+    try {
+      // `then` is what makes supertest send the request.
+      const start = (body: object) => api.signIn(body).then((response) => response);
+      const wrong = Array.from({ length: 20 }, () => start({ ...good(), password: 'wrong' }));
+      const right = start(good());
+      const responses = await Promise.all(wrong);
+      othersAnswered();
+      responses.push(await right);
 
-    expect(responses.map((response) => response.status)).toEqual(Array(21).fill(401));
+      expect(responses.map((response) => response.status)).toEqual(Array(21).fill(401));
+    } finally {
+      othersAnswered();
+      held.mockRestore();
+    }
     expect(await t.prisma.session.count()).toBe(0);
     // Failures that arrive after the lock neither lock again nor count towards the next one.
     expect(await t.prisma.outboxEvent.count({ where: { type: 'account.locked' } })).toBe(1);
@@ -194,6 +215,21 @@ describe('signing in', () => {
       where: { id: account.id },
     });
     expect(failedAttempts).toBe(0);
+  });
+
+  it('answers a new sign-in and a code that arrive together', async () => {
+    // One takes the account and then the factor, the other used to take them the other way
+    // round. Whichever wins, both get an answer and neither a 500.
+    for (let round = 0; round < 5; round += 1) {
+      const cookie = cookieOf(await api.signIn(good()));
+      await t.flushEvents();
+      const [code, again] = await Promise.all([
+        api.mfa(cookie, codeIn(sent.at(-1))),
+        api.signIn(good()),
+      ]);
+      expect(again.status).toBe(200);
+      expect([200, 422]).toContain(code.status);
+    }
   });
 
   it('forgets earlier failures after a complete sign-in', async () => {
