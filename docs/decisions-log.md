@@ -28,3 +28,8 @@ wrong, add a new entry and leave the old one in place.
 | D21 | Every session ends after 12 hours, patients' included | ADR 7 gives patients only an idle limit. A session with no end at all is a risk on a shared family computer |
 | D22 | `contracts` depends on `permissions` | `Me` lists permission names, and the web apps should get them as a type and not as strings |
 | D23 | The access guard treats a missing `Authenticator` as "nobody is signed in" | The worker and tests of the platform alone have no identity module. Refusing everyone is the safe default |
+| D26 | Replaces D19: every wrong code counts as a failure on the account, like a wrong password. Failures are still forgotten only after a complete sign-in | Counting only a used-up code let someone who knows the password stop at four guesses and sign in again for four more |
+| D27 | Opening a session looks at the account again, under its row lock: still active, not locked, and the same password hash that was checked | The password check takes long enough for other sign-ins, or a password change, to finish beside it |
+| D28 | A repeated job for a sign-in code is a new message with its own key, and the message says to use the newest | Each attempt makes a new code (D16). Under one key the provider could drop the second message and leave the person with a code that no longer works |
+| D29 | A wrong password on a known account costs one short transaction more than on an unknown address. Accepted | Next to the password check it is a few milliseconds, and the sign-in limit makes it slow to measure |
+| D30 | IPv6 callers are counted by their /64 | One subscriber usually holds the whole range |
