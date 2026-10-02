@@ -1,8 +1,9 @@
-import { onlineManager } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { onlineManager, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { api, ApiError } from './api';
 import { Button, ErrorNotice, Form, MainArea, TextField } from './components';
+import { PersonCache } from './person-cache';
 import { createQueryClient, shouldRetry } from './query-client';
 
 const answerText = (status: number, text: string) =>
@@ -117,6 +118,81 @@ describe('a session that is gone', () => {
       await expect(client.fetchQuery({ queryKey: [error.code], queryFn })).rejects.toBe(error);
     }
     expect(onSignedOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('a cache for each person', () => {
+  const caches: QueryClient[] = [];
+  const answers = new Map<string, (name: string) => void>();
+  // The same key for everyone, as a screen would have.
+  function Inbox({ owner }: { owner: string }) {
+    const client = useQueryClient();
+    if (!caches.includes(client)) caches.push(client);
+    const inbox = useQuery({
+      queryKey: ['inbox'],
+      queryFn: () => new Promise<string>((resolve) => answers.set(owner, resolve)),
+    });
+    return <p>{inbox.data ?? 'Loading'}</p>;
+  }
+  const app = (personId: string, onSignedOut?: () => void) => (
+    <PersonCache personId={personId} onSignedOut={onSignedOut}>
+      <Inbox owner={personId} />
+    </PersonCache>
+  );
+
+  beforeEach(() => {
+    caches.length = 0;
+    answers.clear();
+  });
+
+  it('starts empty for the next person, and empties the last person’s', async () => {
+    const { rerender } = render(app('a-1'));
+    answers.get('a-1')!('Letter for the first person');
+    expect(await screen.findByText('Letter for the first person')).toBeVisible();
+
+    rerender(app('a-2'));
+    expect(screen.getByText('Loading')).toBeVisible();
+    expect(caches).toHaveLength(2);
+    await waitFor(() => expect(caches[0]!.getQueryCache().getAll()).toEqual([]));
+    answers.get('a-2')!('Letter for the second person');
+    expect(await screen.findByText('Letter for the second person')).toBeVisible();
+  });
+
+  it('keeps an answer that arrives late away from the next person', async () => {
+    const { rerender } = render(app('a-1'));
+    await waitFor(() => expect(answers.has('a-1')).toBe(true));
+    rerender(app('a-2'));
+    await waitFor(() => expect(answers.has('a-2')).toBe(true));
+    answers.get('a-1')!('Letter for the first person');
+    answers.get('a-2')!('Letter for the second person');
+    expect(await screen.findByText('Letter for the second person')).toBeVisible();
+    expect(screen.queryByText('Letter for the first person')).toBeNull();
+    expect(
+      JSON.stringify(
+        caches[1]!
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.state),
+      ),
+    ).not.toContain('first');
+  });
+
+  it('keeps what is loaded while the person stays', async () => {
+    const { rerender } = render(app('a-1'));
+    answers.get('a-1')!('Letter for the first person');
+    await screen.findByText('Letter for the first person');
+    rerender(app('a-1'));
+    expect(screen.getByText('Letter for the first person')).toBeVisible();
+    expect(caches).toHaveLength(1);
+  });
+
+  it('reports a session that a request of the person found gone', async () => {
+    const onSignedOut = jest.fn();
+    render(app('a-1', onSignedOut));
+    await waitFor(() => expect(caches).toHaveLength(1));
+    const queryFn = () => Promise.reject(new ApiError(401, 'not-signed-in'));
+    await caches[0]!.fetchQuery({ queryKey: ['x'], queryFn }).catch(() => undefined);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
   });
 });
 
