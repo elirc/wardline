@@ -1,9 +1,11 @@
 import { Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
 import {
+  patientHistoryQuery,
   patientSearchRequest,
   registerPatientRequest,
   updatePatientDemographicsRequest,
   updatePatientIdentityRequest,
+  type PageQuery,
   type PatientSearchRequest,
   type RegisterPatientRequest,
   type UpdatePatientDemographicsRequest,
@@ -11,7 +13,7 @@ import {
 } from '@wardline/contracts';
 import { Ctx, RequirePermission } from '../../platform/access';
 import type { TenantContext } from '../../platform/context';
-import { IdParam, ZodBody } from '../../platform/validation';
+import { IdParam, ZodBody, ZodQuery } from '../../platform/validation';
 import { PatientsService } from './patients.service';
 
 @Controller('patients')
@@ -59,5 +61,15 @@ export class PatientsController {
     @ZodBody(updatePatientDemographicsRequest) body: UpdatePatientDemographicsRequest,
   ) {
     return this.patients.updateDemographics(ctx, id, body);
+  }
+
+  @RequirePermission('patient.history:read')
+  @Get(':id/history')
+  history(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @ZodQuery(patientHistoryQuery) query: PageQuery,
+  ) {
+    return this.patients.history(ctx, id, query);
   }
 }
