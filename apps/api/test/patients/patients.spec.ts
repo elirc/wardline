@@ -494,4 +494,89 @@ describe('the patient register over HTTP', () => {
       await expect(db.patientRecordVersion.deleteMany()).rejects.toThrow(/permission denied/);
     });
   });
+
+  describe('history', () => {
+    const history = (query = '') => t.http().get(`${PATIENTS}/${w.lovelace.id}/history${query}`);
+    const edit = async () => {
+      caller = w.staff('front_desk');
+      const path = `${PATIENTS}/${w.lovelace.id}`;
+      await t.http().patch(`${path}/identity`).send({ version: 1, familyName: 'King' }).expect(200);
+      await t.http().patch(`${path}/demographics`).send({ version: 2, sex: 'other' }).expect(200);
+      await t
+        .http()
+        .patch(`${path}/identity`)
+        .send({ version: 3, givenName: 'Augusta' })
+        .expect(200);
+    };
+
+    it('lists changes newest first, with who made them', async () => {
+      await edit();
+      const { body } = await history().expect(200);
+      expect(body).toEqual({
+        nextCursor: null,
+        withheld: ['allergies'],
+        items: [
+          {
+            id: expect.any(String),
+            fieldGroup: 'identity',
+            changedAt: expect.any(String),
+            changedBy: accountOf(caller),
+            before: { givenName: 'Ada' },
+            after: { givenName: 'Augusta' },
+          },
+          expect.objectContaining({
+            fieldGroup: 'demographics',
+            before: { sex: 'female' },
+            after: { sex: 'other' },
+          }),
+          expect.objectContaining({
+            fieldGroup: 'identity',
+            before: { familyName: 'Lovelace' },
+            after: { familyName: 'King' },
+          }),
+        ],
+      });
+      expect(await audits('patient.history:read')).toMatchObject([
+        {
+          resourceType: 'patient-record-version',
+          resourceIds: body.items.map((item: { id: string }) => item.id),
+          patientId: w.lovelace.id,
+          clinicId: w.north.id,
+          fieldGroups: ['identity', 'demographics'],
+          outcome: 'allowed',
+        },
+      ]);
+    });
+
+    it('leaves out the field groups the reader may not see, on every page', async () => {
+      await edit();
+      caller = w.staff('billing');
+      const first = await history('?limit=1').expect(200);
+      expect(first.body.withheld).toEqual(['demographics', 'allergies']);
+      expect(first.body.items).toMatchObject([{ after: { givenName: 'Augusta' } }]);
+      const second = await history(`?limit=1&cursor=${first.body.nextCursor}`).expect(200);
+      expect(second.body).toMatchObject({
+        items: [{ fieldGroup: 'identity', after: { familyName: 'King' } }],
+        nextCursor: null,
+      });
+      expect(JSON.stringify([first.body, second.body])).not.toMatch(/other|female/);
+      expect(await audits('patient.history:read')).toMatchObject([
+        { fieldGroups: ['identity'] },
+        { fieldGroups: ['identity'] },
+      ]);
+    });
+
+    it('is closed to patients, to other clinics and to other groups', async () => {
+      caller = w.portal(w.lovelace);
+      await history().expect(403);
+      caller = w.staff('clinic_admin', w.south);
+      await history().expect(403);
+      await t.http().get(`${PATIENTS}/${w.foreign.id}/history`).expect(404);
+      expect(await audits('patient.history:read')).toMatchObject([
+        { outcome: 'denied', resourceType: 'route' },
+        { outcome: 'denied', patientId: w.lovelace.id },
+        { outcome: 'denied', patientId: null, resourceId: w.foreign.id },
+      ]);
+    });
+  });
 });

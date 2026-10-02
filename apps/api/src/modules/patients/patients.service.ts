@@ -3,7 +3,9 @@ import { Injectable } from '@nestjs/common';
 import {
   id as uuid,
   type Page,
+  type PageQuery,
   type PatientDemographics,
+  type PatientHistoryResponse,
   type PatientIdentity,
   type PatientRecord,
   type PatientSearchRequest,
@@ -257,6 +259,46 @@ export class PatientsService {
       data: (fields) => fields,
       wanted,
     });
+  }
+
+  /** Past changes, newest first, without the field groups the caller may not read. */
+  async history(
+    ctx: TenantContext,
+    patientId: string,
+    { cursor, limit }: PageQuery,
+  ): Promise<PatientHistoryResponse> {
+    const db = this.db.for(ctx);
+    const grant = await this.access.require(ctx, db, patientId, 'patient.history:read');
+    const visible = GROUPS.filter((group) => grant.allows(PATIENT_FIELD_GROUPS[group]));
+    const [before] = cursor ? decodeCursor(cursor, 1) : [];
+    if (before !== undefined && !uuid.safeParse(before).success) {
+      throw new ProblemError(400, 'invalid-cursor');
+    }
+    const rows = await db.patientRecordVersion.findMany({
+      where: { patientId, fieldGroup: { in: visible }, ...(before && { id: { lt: before } }) },
+      orderBy: { id: 'desc' },
+      take: limit + 1,
+    });
+    const { items, nextCursor } = toPage(rows, limit, (row) => [row.id]);
+    await this.audit.record(ctx, db, {
+      action: 'patient.history:read',
+      resourceType: 'patient-record-version',
+      resourceIds: items.map((row) => row.id),
+      fieldGroups: visible.filter((group) => items.some((row) => row.fieldGroup === group)),
+      ...grant.audit,
+    });
+    return {
+      nextCursor,
+      withheld: GROUPS.filter((group) => !visible.includes(group)),
+      items: items.map((row) => ({
+        id: row.id,
+        fieldGroup: row.fieldGroup as PatientFieldGroup,
+        changedAt: row.createdAt.toISOString(),
+        changedBy: row.changedBy,
+        before: row.before as Record<string, unknown> | null,
+        after: row.after as Record<string, unknown> | null,
+      })),
+    };
   }
 
   /** Changes one field group, keeps the old values, and audits it, all in one transaction. */
