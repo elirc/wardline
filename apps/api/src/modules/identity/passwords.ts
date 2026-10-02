@@ -7,7 +7,8 @@ const COSTS = { memoryCost: 19_456, timeCost: 2, parallelism: 1 };
 
 @Injectable()
 export class Passwords {
-  private decoy?: Promise<string>;
+  // Made at start-up, so the first refusal costs what every other one does.
+  private readonly decoy = hash(newToken(), COSTS);
 
   hash(password: string): Promise<string> {
     return hash(password, COSTS);
@@ -18,7 +19,6 @@ export class Passwords {
    * checking one, so an unknown address takes as long to refuse as a wrong password.
    */
   async matches(stored: string | null, password: string): Promise<boolean> {
-    this.decoy ??= this.hash(newToken());
     const right = await verify(stored ?? (await this.decoy), password).catch(() => false);
     return right && stored !== null;
   }

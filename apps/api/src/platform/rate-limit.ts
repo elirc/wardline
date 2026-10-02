@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ENV, type Env } from './env';
 import { ProblemError } from './problem';
@@ -43,4 +44,22 @@ export class RateLimiter {
     if (used > limit.max) throw new ProblemError(429, 'too-many-requests');
     return true;
   }
+}
+
+/**
+ * The key to count a caller's address under. One IPv6 subscriber usually holds a whole /64,
+ * so those are counted by their network and not by the single address.
+ */
+export function callerOf(address: string | undefined): string {
+  if (!address) return 'unknown';
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
+  if (mapped) return mapped;
+  if (!isIPv6(address)) return address;
+  const [head = '', tail] = address.split('%', 1)[0]!.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const missing = tail === undefined ? 0 : Math.max(0, 8 - left.length - right.length);
+  const groups = [...left, ...Array<string>(missing).fill('0'), ...right];
+  const network = groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16));
+  return `${network.join(':')}::/64`;
 }

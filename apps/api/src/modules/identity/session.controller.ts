@@ -12,6 +12,7 @@ import {
 import type { CookieOptions, Request, Response } from 'express';
 import { Public } from '../../platform/access';
 import { ENV, type Env } from '../../platform/env';
+import { callerOf } from '../../platform/rate-limit';
 import { ZodBody } from '../../platform/validation';
 import { SignInService } from './sign-in.service';
 
@@ -39,8 +40,8 @@ export class SessionController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<SignInResponse> {
-    const address = request.ip ?? 'unknown';
-    const { token, status } = await this.signIns.signIn(body, address, tokenOf(request));
+    const caller = callerOf(request.ip);
+    const { token, status } = await this.signIns.signIn(body, caller, tokenOf(request));
     response.cookie(SESSION_COOKIE, token, this.cookie);
     return { status };
   }
