@@ -56,7 +56,8 @@ erDiagram
   only in the cookie.
 - `mfa_factors`: one row per account, with `code_hash`, `code_expires_at` and `attempts_left`.
   The hash covers the session too, so a code works only in the sign-in it was sent for.
-- `password_resets`: `token_hash`, `expires_at`, `used_at`. A link works once, for an hour.
+- `password_resets`: `token_hash`, `event_id`, `expires_at`, `used_at`. A link works once, for an
+  hour, or for seven days when it is an invitation.
 - `staff_assignments`: `clinic_id`, `role`, `starts_on`, `ends_on`. One row per person, clinic
   and role.
 - `clinics`: `name`, `time_zone`, `status`.
