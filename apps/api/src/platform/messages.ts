@@ -19,7 +19,10 @@ const TIMEOUT_MS = 4_000;
 export class MessageGateway {
   constructor(@Inject(ENV) private readonly env: Env) {}
 
-  /** `key` is the same on every retry of one message, such as the event's ID. */
+  /**
+   * `key` names one message: the provider sends it once however often it is asked. Use the
+   * event's ID only when a retry sends the very same text.
+   */
   async send(message: OutgoingMessage, key: string): Promise<void> {
     const response = await fetch(new URL('/messages', this.env.PARTNERS_URL), {
       method: 'POST',
