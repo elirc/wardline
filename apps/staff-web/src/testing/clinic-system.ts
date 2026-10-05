@@ -116,10 +116,11 @@ export function clinicSystem(
         return [204];
       case 'POST /api/v1/password-resets':
         return [202];
-      default:
+      default: {
         if (!current) return problem(401, 'not-signed-in');
         const route = routes[call];
         return route ? [200, route(current.me)] : problem(404, 'route-not-found');
+      }
     }
   }
 

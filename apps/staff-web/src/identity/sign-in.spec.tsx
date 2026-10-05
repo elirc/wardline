@@ -132,8 +132,10 @@ describe('the code step', () => {
     clinicSystem();
     const { router } = open('/');
     await enterPassword();
-    await screen.findByLabelText('Code');
+    await userEvent.type(await screen.findByLabelText('Code'), '1');
+    // The page inside sends the person back here. The page is new, and still at the code.
     await router.navigate('/');
+    await waitFor(() => expect(screen.getByLabelText('Code')).toHaveValue(''));
     await enterCode();
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
   });
