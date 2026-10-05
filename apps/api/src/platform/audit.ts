@@ -29,11 +29,12 @@ export class AuditService {
 
   /**
    * For what was shown or refused. The entry is kept whatever becomes of the transaction that
-   * `tx` belongs to: it is written once that has ended, on the connection it gave back.
-   * Outside a transaction it is written at once.
+   * `tx` belongs to: it commits with it, or is written after the rollback. Outside a
+   * transaction it is written at once. Only transactions from `Database.transaction` can do
+   * this, and any other is refused.
    */
   async recordAlways(ctx: TenantContext, tx: Db, entry: AuditEntry): Promise<void> {
-    await this.db.afterTransaction(tx, (db) => this.record(ctx, db, entry));
+    await this.db.keep(tx, (db) => this.record(ctx, db, entry));
   }
 
   /** For a change. The entry shares the fate of `db`, which is the transaction of the change. */
