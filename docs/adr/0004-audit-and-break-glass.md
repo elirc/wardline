@@ -21,9 +21,10 @@ Option 3. Services call `AuditService.record` for every read and write of patien
 - A write is audited in the same transaction as the change. Neither exists without the other.
 - A read is audited before the response is sent. If the insert fails, the request fails.
 - What was shown or refused stays on record whatever happens next. Inside a transaction the
-  entry waits until the transaction has ended, by commit or by rollback, and is then written
-  on the connection the transaction gave back. So a service may read a patient, fail, and
-  name the patient in its error, and one request never holds two connections.
+  entry is held. If the transaction commits, the entry is its last write and commits with it,
+  so a job cannot pass data on without it. If the transaction rolls back, the entry is written
+  afterwards, on the connection the transaction gave back. So a service may read a patient,
+  fail, and name the patient in its error, and one request never holds two connections.
 - A search or list writes one event with the IDs it returned. Opening a record writes one event
   with the field groups it showed.
 - Refused attempts are recorded too. A refusal for a missing permission names the permission
@@ -46,5 +47,7 @@ admin is told at once and must review it. The full rules are in the
 - A new read path has to call the audit service. Nothing in the database forces it to.
 - The log can hold a read whose request failed afterwards. An entry too many is the cheaper
   mistake.
-- The wait works only for transactions started through `Database.transaction`.
+- Holding an entry works only in transactions started through `Database.transaction`. In any
+  other transaction `recordAlways` fails, so a job that walks every group cannot read a
+  patient inside one until the platform has a transaction of that kind for it.
 - A database administrator can still alter rows. Tamper-evident storage is out of scope.

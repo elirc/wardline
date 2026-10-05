@@ -1,4 +1,6 @@
 import { PatientAccess, PatientsService } from '../../src/modules/patients';
+import type { Db } from '@wardline/db';
+import { AuditService } from '../../src/platform/audit';
 import { systemContext } from '../../src/platform/context';
 import { Database } from '../../src/platform/database';
 import { startApp, type TestApp } from '../app';
@@ -231,15 +233,67 @@ describe('the audited read, as other domains use it', () => {
     ]);
   });
 
-  it('fails the transaction when its reads cannot be recorded', async () => {
+  it('saves nothing when a read in the transaction cannot be recorded', async () => {
     const broken = { ...w.staff('nurse'), sessionId: 'not-a-uuid' };
     const work = db.transaction(broken, async (tx) => {
       await tx.patient.updateMany({ where: { id: w.lovelace.id }, data: { familyName: 'Saved' } });
       return patients.open(broken, tx, w.lovelace.id);
     });
     await expect(work).rejects.toThrow();
-    // The change is committed by then. The record that was read never leaves.
-    expect(await t.prisma.patient.count({ where: { familyName: 'Saved' } })).toBe(1);
+    // The entry is the last write of the transaction, so the two stand or fall together.
+    expect(await t.prisma.patient.count({ where: { familyName: 'Saved' } })).toBe(0);
+    expect(await t.prisma.auditEvent.count()).toBe(0);
+  });
+
+  it('keeps a refusal that the caller caught, when the transaction commits', async () => {
+    const frontDesk = w.staff('front_desk', w.south);
+    await db.transaction(frontDesk, async (tx) => {
+      const refused = t.app
+        .get(PatientAccess)
+        .require(frontDesk, tx, w.lovelace.id, 'patient:update');
+      await expect(refused).rejects.toMatchObject({ status: 403 });
+      await tx.patient.updateMany({ where: { id: w.byron.id }, data: { familyName: 'Kept' } });
+    });
+    expect(await t.prisma.patient.count({ where: { familyName: 'Kept' } })).toBe(1);
+    expect(await t.prisma.auditEvent.findMany()).toMatchObject([
+      { action: 'patient:update', patientId: w.lovelace.id, outcome: 'denied' },
+    ]);
+  });
+
+  it('tries every held entry when one of them fails', async () => {
+    const nurse = w.staff('nurse');
+    const broken = { ...nurse, sessionId: 'not-a-uuid' };
+    const work = db.transaction(nurse, async (tx) => {
+      await patients.open(broken, tx, w.both.id);
+      await patients.open(nurse, tx, w.lovelace.id);
+      await tx.patient.updateMany({ where: { id: w.lovelace.id }, data: { familyName: 'Saved' } });
+    });
+    await expect(work).rejects.toThrow();
+    expect(await t.prisma.patient.count({ where: { familyName: 'Saved' } })).toBe(0);
+    // The first entry cannot be written. The second is, and the caller still gets the error.
+    expect(await t.prisma.auditEvent.findMany()).toMatchObject([
+      { action: 'patient:read', patientId: w.lovelace.id, outcome: 'allowed' },
+    ]);
+  });
+
+  it('refuses to hold an entry for a transaction that has ended or is not its own', async () => {
+    const audit = t.app.get(AuditService);
+    const nurse = w.staff('nurse');
+    const entry = { action: 'patient:read', resourceType: 'patient' } as const;
+    let ended: Db | undefined;
+    await db.transaction(nurse, async (tx) => {
+      ended = tx;
+    });
+    // Such as a promise that nobody awaited. It must not look as if it had been written.
+    await expect(audit.recordAlways(nurse, ended!, entry)).rejects.toThrow(/has ended/);
+
+    // A transaction of the client that sees every group is rolled back without us knowing.
+    const foreign = db.unscoped.$transaction((tx) => audit.recordAlways(nurse, tx, entry));
+    await expect(foreign).rejects.toThrow(/Database\.transaction/);
+    expect(await t.prisma.auditEvent.count()).toBe(0);
+
+    await audit.recordAlways(nurse, db.for(nurse), entry);
+    expect(await t.prisma.auditEvent.count()).toBe(1);
   });
 
   it('refuses before it reads, and fails when the audit cannot be written', async () => {

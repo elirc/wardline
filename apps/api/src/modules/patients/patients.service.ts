@@ -73,7 +73,7 @@ export class PatientsService {
   /**
    * The audited read. Returns the field groups the caller may see and names the rest, and
    * records what was shown (ADR 4). Other domains call this instead of reading the tables.
-   * Inside a transaction the read is recorded when that ends, also if it rolls back, so a
+   * Inside a transaction the read is recorded with the commit, or after the rollback, so a
    * caller may use the record in an error. Pass `groups` to load, show and record less.
    */
   async open(
