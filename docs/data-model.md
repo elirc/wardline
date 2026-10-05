@@ -59,7 +59,12 @@ erDiagram
 - `password_resets`: `token_hash`, `event_id`, `expires_at`, `used_at`. A link works once, for an
   hour, or for seven days when it is an invitation.
 - `staff_assignments`: `clinic_id`, `role`, `starts_on`, `ends_on`. One row per person, clinic
-  and role.
+  and role. A role applies from `starts_on` to `ends_on`, both included, by the clinic's own
+  calendar. Taking a role away sets `ends_on` to the day before, and giving it back reopens
+  the row.
+- `staff_members`: names and `status`. When someone leaves, their roles end, the status
+  becomes `left` and the account becomes `disabled`, in one transaction. An invited person has
+  an account with the status `invited` and no password.
 - `clinics`: `name`, `time_zone`, `status`.
 - `service_clients`: `key_hash`, `scopes`, `revoked_at`.
 

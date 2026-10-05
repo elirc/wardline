@@ -151,7 +151,14 @@ their names in `withheld`.
 | `report.operations:read` | - | - | - | - | clinic | - | - | no |
 | `report.claims-ageing:read` | - | - | - | clinic | clinic | - | - | no |
 
-- Nobody can change their own roles.
+- Nobody can change their own roles or end their own work, whatever roles they hold.
+- A clinic admin gives and takes away roles only at clinics they run. There they may give any
+  of the five clinic roles, clinic admin included. A request that also names another clinic is
+  refused as a whole.
+- Ending someone's work ends all their roles, so it needs `staff:manage` at every clinic where
+  the person holds one. Only a system admin can do it to someone who holds no role.
+- `staff:read` shows a colleague's roles only at clinics the reader works at. The address a
+  person signs in with is shown only to those who hold `staff:manage` over them.
 - Operations reports are clinic utilisation and no-show rates. Reports contain counts and
   totals, never patient names.
 
