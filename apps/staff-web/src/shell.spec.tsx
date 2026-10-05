@@ -1,14 +1,26 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Me } from '@wardline/contracts';
 import { api, Button, ErrorNotice, Loading, PageHeader } from '@wardline/ui';
 import { useClinic } from './identity/clinic';
 import type { NavItem } from './navigation';
 import { clinicSystem, dana, sam } from './testing/clinic-system';
 import { open, signIn } from './testing/open';
 
+// The cache of whoever saw the chart last.
+let cache: QueryClient;
+const cached = () =>
+  JSON.stringify(
+    cache
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.state),
+  );
+
 // A screen with something loaded for the person, as the patient screens will have.
 function Chart() {
+  cache = useQueryClient();
   const chart = useQuery({
     queryKey: ['chart', 'p-1'],
     queryFn: () => api<{ name: string }>('/charts/p-1'),
@@ -36,7 +48,12 @@ const ITEMS: NavItem[] = [
   { to: '/charts/p-1', label: 'Charts', permission: 'patient:read' },
   { to: '/charges', label: 'Charges', permission: 'charge:read' },
 ];
-const CHARTS = { 'GET /api/v1/charts/p-1': { name: 'Amina Synthetic' } };
+// Each person gets their own answer, so that a test can tell whose is on the screen.
+const CHARTS = {
+  'GET /api/v1/charts/p-1': (who: Me) => ({
+    name: who.accountId === dana.me.accountId ? 'Amina Synthetic' : 'Bruno Synthetic',
+  }),
+};
 const withCharts = () => clinicSystem(undefined, CHARTS);
 
 beforeEach(() => localStorage.clear());
@@ -79,7 +96,7 @@ describe('a session that ends in the middle of work', () => {
   it('does not take the next person to the last person’s page', async () => {
     const system = withCharts();
     system.signedIn(dana);
-    const { client } = open('/charts/p-1', SCREENS);
+    open('/charts/p-1', SCREENS);
     await screen.findByText('Amina Synthetic');
 
     system.endSession();
@@ -87,8 +104,94 @@ describe('a session that ends in the middle of work', () => {
     await signIn(sam);
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
     expect(screen.getByText(/Sam Lindqvist/)).toBeVisible();
-    const kept = client.getQueryCache().getAll();
-    expect(JSON.stringify(kept.map((query) => query.state))).not.toContain('Amina');
+    await waitFor(() => expect(cached()).not.toContain('Amina'));
+  });
+});
+
+describe('finding out without a failed request', () => {
+  // What the tab does when it gets the focus back after a while.
+  const askAgain = (client: QueryClient) => client.invalidateQueries({ queryKey: ['session'] });
+
+  it('forgets the person when the session check is the one that finds the session gone', async () => {
+    const system = withCharts();
+    system.signedIn(dana);
+    const { client } = open('/charts/p-1', SCREENS, ITEMS);
+    await screen.findByText('Amina Synthetic');
+
+    system.endSession();
+    await askAgain(client);
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('Your session ended');
+    await waitFor(() => expect(cache.getQueryCache().getAll()).toEqual([]));
+
+    await signIn(sam);
+    expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
+    await userEvent.click(screen.getByRole('link', { name: 'Charts' }));
+    expect(await screen.findByText('Bruno Synthetic')).toBeVisible();
+    expect(screen.queryByText('Amina Synthetic')).toBeNull();
+  });
+
+  it('shows nothing of the last person when another tab signed in as somebody else', async () => {
+    const system = withCharts();
+    system.signedIn(dana);
+    const { client } = open('/charts/p-1', SCREENS, ITEMS);
+    await screen.findByText('Amina Synthetic');
+    const danas = cache;
+
+    system.signedIn(sam);
+    await askAgain(client);
+    expect(await screen.findByText(/Sam Lindqvist/)).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
+    expect(screen.queryByText('Amina Synthetic')).toBeNull();
+    await waitFor(() => expect(danas.getQueryCache().getAll()).toEqual([]));
+
+    // The same key is loaded again for the new person, not read from what was there.
+    await userEvent.click(screen.getByRole('link', { name: 'Charts' }));
+    expect(screen.queryByText('Amina Synthetic')).toBeNull();
+    expect(await screen.findByText('Bruno Synthetic')).toBeVisible();
+    expect(cached()).not.toContain('Amina');
+  });
+
+  it('does not let an answer that arrives late put the last person’s data back', async () => {
+    const system = withCharts();
+    system.signedIn(dana);
+    const { client } = open('/', SCREENS, ITEMS);
+    const release = system.hold();
+    await userEvent.click(await screen.findByRole('link', { name: 'Charts' }));
+    await screen.findByRole('heading', { name: 'Chart' });
+
+    system.signedIn(sam);
+    await askAgain(client);
+    await screen.findByText(/Sam Lindqvist/);
+    await userEvent.click(screen.getByRole('link', { name: 'Charts' }));
+    // Both answers are let go, Dana's first.
+    release();
+    expect(await screen.findByText('Bruno Synthetic')).toBeVisible();
+    expect(screen.queryByText('Amina Synthetic')).toBeNull();
+    expect(cached()).not.toContain('Amina');
+  });
+
+  it('still starts the next person afresh when the sign-in page checked again after sign-out', async () => {
+    const system = withCharts();
+    system.signedIn(dana);
+    const { client, router } = open('/charts/p-1', SCREENS);
+    await screen.findByText('Amina Synthetic');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await screen.findByRole('heading', { name: 'Sign in' });
+
+    await askAgain(client);
+    // As the Back button would.
+    await router.navigate('/charts/p-1');
+    await signIn(sam);
+    expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
+  });
+
+  it('does not go back to an address that a browser would read as another site', async () => {
+    withCharts();
+    const { router } = open('//example.com/charts', SCREENS);
+    await signIn();
+    expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
+    expect(router.state.location.pathname).toBe('/');
   });
 });
 
@@ -105,10 +208,12 @@ describe('signing out', () => {
     expect(document.body).not.toHaveTextContent(/Amina|Dana|Northside|Harbour/);
     expect(system.sentTo('DELETE /api/v1/session')).toHaveLength(1);
 
+    // The app's own client holds the session and nothing else. The person's is emptied.
     const kept = client.getQueryCache().getAll();
     expect(kept.map((query) => query.queryKey)).toEqual([['session']]);
     expect(JSON.stringify(kept.map((query) => query.state))).not.toMatch(/Amina|Dana|Northside/);
-    expect(client.getMutationCache().getAll()).toEqual([]);
+    await waitFor(() => expect(cache.getQueryCache().getAll()).toEqual([]));
+    expect(cache.getMutationCache().getAll()).toEqual([]);
 
     // The next person starts on the first page, not on the chart.
     await signIn(sam);
@@ -172,7 +277,7 @@ describe('the clinic picker', () => {
     system.signedIn(sam);
     open('/', SCREENS);
     const account = await screen.findByText(/Sam Lindqvist/);
-    expect(within(account.parentElement!).getByText('Mill Road')).toBeVisible();
+    expect(account.parentElement).toHaveTextContent('Clinic: Mill Road');
     expect(screen.queryByRole('combobox', { name: 'Clinic' })).toBeNull();
   });
 

@@ -1,8 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
+import { createQueryClient } from '@wardline/ui';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
-import { createSessionQueryClient } from '../identity/session';
 import type { NavItem } from '../navigation';
 import { appRoutes } from '../routes';
 import { CODE, dana, type Person } from './clinic-system';
@@ -10,7 +10,7 @@ import { CODE, dana, type Person } from './clinic-system';
 /** Opens the app at an address, as typing it into the browser would. */
 export function open(path: string, screens?: RouteObject[], items?: NavItem[]) {
   const router = createMemoryRouter(appRoutes(screens, items), { initialEntries: [path] });
-  const client = createSessionQueryClient();
+  const client = createQueryClient();
   render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />

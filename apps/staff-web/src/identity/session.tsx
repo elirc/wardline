@@ -1,8 +1,8 @@
-import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { Me } from '@wardline/contracts';
 import type { Permission } from '@wardline/permissions';
-import { createQueryClient, ErrorNotice, Loading } from '@wardline/ui';
-import { createContext, useContext } from 'react';
+import { ErrorNotice, Loading, PersonCache } from '@wardline/ui';
+import { createContext, useContext, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { fetchSession, type Session } from './api';
 import { ClinicProvider } from './clinic';
@@ -26,9 +26,20 @@ export interface SignInState {
 
 const SESSION_KEY = ['session'] as const;
 
+/**
+ * What to keep after a new answer from the API. When the person is gone, however that was
+ * found out, it says whose session it was and why it ended, until somebody signs in.
+ */
+function following(previous: SessionState | undefined, next: Session): SessionState {
+  if (next.me) return next;
+  if (previous?.me) return { ...next, ended: 'expired', lastAccountId: previous.me.accountId };
+  return { ...next, ended: previous?.ended, lastAccountId: previous?.lastAccountId };
+}
+
 const sessionQuery = {
   queryKey: SESSION_KEY,
-  queryFn: ({ signal }: { signal: AbortSignal }): Promise<SessionState> => fetchSession(signal),
+  queryFn: async (context: { signal: AbortSignal; client: QueryClient }): Promise<SessionState> =>
+    following(context.client.getQueryData(SESSION_KEY), await fetchSession(context.signal)),
 };
 
 export const useSessionState = () => useQuery(sessionQuery);
@@ -37,37 +48,50 @@ export const useSessionState = () => useQuery(sessionQuery);
 export const refreshSession = (client: QueryClient) =>
   client.fetchQuery({ ...sessionQuery, staleTime: 0 });
 
+/** The password was accepted. Kept here so that the sign-in page knows when it is opened again. */
+export function expectCode(client: QueryClient) {
+  client.setQueryData<SessionState>(SESSION_KEY, (session) => ({
+    ...session,
+    me: null,
+    codeNeeded: true,
+  }));
+}
+
 /**
- * Forgets the person and everything loaded for them. The session entry goes first: the
- * screens that read the other entries leave when it changes.
+ * Says that nobody is signed in any more. `RequireSession` then takes the screens away, and
+ * what was loaded for the person goes with them.
  */
 export function endSession(client: QueryClient, ended: Ending) {
   const last = client.getQueryData<SessionState>(SESSION_KEY)?.me;
   // Several requests can fail at once when a session expires. The first one does the work.
   if (!last) return;
   // An answer that is still on its way belongs to the old session.
-  void client.cancelQueries();
+  void client.cancelQueries({ queryKey: SESSION_KEY });
   client.setQueryData<SessionState>(SESSION_KEY, {
     me: null,
     ended,
     lastAccountId: last.accountId,
   });
-  client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
-  client.getMutationCache().clear();
 }
 
-/** The app's query client. Any request that finds the session gone ends it here too. */
-export const createSessionQueryClient = () =>
-  createQueryClient({ onSignedOut: (client) => endSession(client, 'expired') });
+interface SignedIn {
+  me: Me;
+  end: (ended: Ending) => void;
+}
 
-const SessionContext = createContext<Me | null>(null);
+const SessionContext = createContext<SignedIn | null>(null);
+
+function useSignedIn(): SignedIn {
+  const signedIn = useContext(SessionContext);
+  if (!signedIn) throw new Error('This needs a signed-in person');
+  return signedIn;
+}
 
 /** The person who is signed in. Only for screens inside `RequireSession`. */
-export function useSession(): Me {
-  const me = useContext(SessionContext);
-  if (!me) throw new Error('useSession needs a signed-in person');
-  return me;
-}
+export const useSession = (): Me => useSignedIn().me;
+
+/** For sign-out, once the API has ended the session. */
+export const useEndSession = () => useSignedIn().end;
 
 /**
  * Whether to show something the person could use at some clinic. Only for hiding: the API
@@ -81,7 +105,18 @@ export function useCan(): (permission: Permission) => boolean {
 /** Shows its screens to a signed-in person, and sends everyone else to sign in. */
 export function RequireSession() {
   const session = useSessionState();
-  const { pathname, search, hash } = useLocation();
+  // The client that holds the session, and nothing of the person's.
+  const client = useQueryClient();
+  const { pathname, search, hash, key } = useLocation();
+  const accountId = session.data?.me?.accountId;
+  const [shownTo, setShownTo] = useState(accountId);
+  const [leaving, setLeaving] = useState<string>();
+  if (accountId && accountId !== shownTo) {
+    // Somebody else signed in from another tab. Like anyone who signs in, they start on the
+    // first page and not on the page of the person before.
+    if (shownTo) setLeaving(key);
+    setShownTo(accountId);
+  }
   if (!session.data) {
     return (
       <main className="wl-entry">
@@ -102,11 +137,15 @@ export function RequireSession() {
         : { from: pathname + search + hash, accountId: lastAccountId, notice: ended };
     return <Navigate to="/sign-in" replace state={state} />;
   }
+  if (leaving === key) return <Navigate to="/" replace />;
+  const end = (how: Ending) => endSession(client, how);
   return (
-    <SessionContext value={me}>
-      <ClinicProvider key={me.accountId} me={me}>
-        <Outlet />
-      </ClinicProvider>
+    <SessionContext value={{ me, end }}>
+      <PersonCache personId={me.accountId} onSignedOut={() => end('expired')}>
+        <ClinicProvider me={me}>
+          <Outlet />
+        </ClinicProvider>
+      </PersonCache>
     </SessionContext>
   );
 }
