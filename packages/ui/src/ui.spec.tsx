@@ -186,6 +186,17 @@ describe('a cache for each person', () => {
     expect(caches).toHaveLength(1);
   });
 
+  it('does not report it for somebody who has already left', async () => {
+    const onSignedOut = jest.fn();
+    const { rerender } = render(app('a-1', onSignedOut));
+    await waitFor(() => expect(caches).toHaveLength(1));
+    rerender(app('a-2', onSignedOut));
+    // A save of the first person is answered only now.
+    const queryFn = () => Promise.reject(new ApiError(401, 'not-signed-in'));
+    await caches[0]!.fetchQuery({ queryKey: ['x'], queryFn }).catch(() => undefined);
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
   it('reports a session that a request of the person found gone', async () => {
     const onSignedOut = jest.fn();
     render(app('a-1', onSignedOut));

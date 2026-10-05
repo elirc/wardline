@@ -24,6 +24,10 @@ function OwnCache({ onSignedOut, children }: Omit<PersonCacheProps, 'personId'>)
   const signedOut = useRef(onSignedOut);
   useEffect(() => {
     signedOut.current = onSignedOut;
+    // A late answer for somebody who has left must not end the session of whoever came next.
+    return () => {
+      signedOut.current = undefined;
+    };
   });
   const [client] = useState(() => createQueryClient({ onSignedOut: () => signedOut.current?.() }));
   const emptying = useRef<ReturnType<typeof setTimeout>>(undefined);
