@@ -115,7 +115,7 @@ describe('finding out without a failed request', () => {
   it('forgets the person when the session check is the one that finds the session gone', async () => {
     const system = withCharts();
     system.signedIn(dana);
-    const { client } = open('/charts/p-1', SCREENS, ITEMS);
+    const { client, router } = open('/charts/p-1', SCREENS, ITEMS);
     await screen.findByText('Amina Synthetic');
 
     system.endSession();
@@ -126,7 +126,7 @@ describe('finding out without a failed request', () => {
 
     await signIn(sam);
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
-    await userEvent.click(screen.getByRole('link', { name: 'Charts' }));
+    await router.navigate('/charts/p-1');
     expect(await screen.findByText('Bruno Synthetic')).toBeVisible();
     expect(screen.queryByText('Amina Synthetic')).toBeNull();
   });
@@ -134,7 +134,7 @@ describe('finding out without a failed request', () => {
   it('shows nothing of the last person when another tab signed in as somebody else', async () => {
     const system = withCharts();
     system.signedIn(dana);
-    const { client } = open('/charts/p-1', SCREENS, ITEMS);
+    const { client, router } = open('/charts/p-1', SCREENS, ITEMS);
     await screen.findByText('Amina Synthetic');
     const danas = cache;
 
@@ -146,16 +146,16 @@ describe('finding out without a failed request', () => {
     await waitFor(() => expect(danas.getQueryCache().getAll()).toEqual([]));
 
     // The same key is loaded again for the new person, not read from what was there.
-    await userEvent.click(screen.getByRole('link', { name: 'Charts' }));
-    expect(screen.queryByText('Amina Synthetic')).toBeNull();
+    await router.navigate('/charts/p-1');
     expect(await screen.findByText('Bruno Synthetic')).toBeVisible();
+    expect(screen.queryByText('Amina Synthetic')).toBeNull();
     expect(cached()).not.toContain('Amina');
   });
 
   it('does not let an answer that arrives late put the last person’s data back', async () => {
     const system = withCharts();
     system.signedIn(dana);
-    const { client } = open('/', SCREENS, ITEMS);
+    const { client, router } = open('/', SCREENS, ITEMS);
     const release = system.hold();
     await userEvent.click(await screen.findByRole('link', { name: 'Charts' }));
     await screen.findByRole('heading', { name: 'Chart' });
@@ -163,8 +163,10 @@ describe('finding out without a failed request', () => {
     system.signedIn(sam);
     await askAgain(client);
     await screen.findByText(/Sam Lindqvist/);
-    await userEvent.click(screen.getByRole('link', { name: 'Charts' }));
+    await router.navigate('/charts/p-1');
+    await screen.findByRole('heading', { name: 'Chart' });
     // Both answers are let go, Dana's first.
+    await waitFor(() => expect(system.sentTo('GET /api/v1/charts/p-1')).toHaveLength(2));
     release();
     expect(await screen.findByText('Bruno Synthetic')).toBeVisible();
     expect(screen.queryByText('Amina Synthetic')).toBeNull();
@@ -177,18 +179,22 @@ describe('finding out without a failed request', () => {
     const { client, router } = open('/charts/p-1', SCREENS);
     await screen.findByText('Amina Synthetic');
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    await screen.findByRole('heading', { name: 'Sign in' });
+    await userEvent.type(await screen.findByLabelText('Clinic group'), 'left behind');
 
     await askAgain(client);
-    // As the Back button would.
+    // As the Back button would. The sign-in page comes back, new and empty.
     await router.navigate('/charts/p-1');
+    await waitFor(() => expect(screen.getByLabelText('Clinic group')).toHaveValue(''));
     await signIn(sam);
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
   });
 
   it('does not go back to an address that a browser would read as another site', async () => {
     withCharts();
-    const { router } = open('//example.com/charts', SCREENS);
+    const { router } = open('/sign-in', SCREENS);
+    await screen.findByLabelText('Clinic group');
+    // React Router will not open such an address, so the state is made by hand.
+    await router.navigate('/sign-in', { state: { from: '//example.com/charts' } });
     await signIn();
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
     expect(router.state.location.pathname).toBe('/');
