@@ -93,9 +93,11 @@ export const patientDemographics = z.object({ sex: patientSex, language: z.strin
 export type PatientDemographics = z.infer<typeof patientDemographics>;
 
 /**
- * One patient, as far as the reader may see them. A group in `withheld` exists and is hidden.
- * A group that is neither present nor withheld has nothing recorded. `contact`, `insurance`
- * and `allergies` get their shapes when their own routes arrive.
+ * One patient, as far as the reader may see them. `withheld` names the field groups that the
+ * reader's roles may not see. It follows the roles and never the data, so it does not say
+ * whether anything is recorded there: show "you cannot see allergies", never "this patient
+ * has allergies you cannot see". `contact`, `insurance` and `allergies` get their shapes
+ * when their own routes arrive.
  */
 export const patientRecord = z.object({
   id,
@@ -144,7 +146,11 @@ export const patientRecordChange = z.object({
   id,
   fieldGroup: patientFieldGroup,
   changedAt: instant,
-  /** The account that made the change. Empty when the system did. */
+  /**
+   * The account that made the change. Empty when the system did. Screens look the name up in
+   * the staff list, which needs `staff:read`, and show nothing when that refuses: it can be
+   * somebody at another clinic of the patient. The name is deliberately not part of this.
+   */
   changedBy: id.nullable(),
   before: z.record(z.string(), z.unknown()).nullable(),
   after: z.record(z.string(), z.unknown()).nullable(),
