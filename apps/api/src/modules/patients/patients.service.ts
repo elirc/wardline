@@ -70,8 +70,9 @@ export class PatientsService {
 
   /**
    * The audited read. Returns the field groups the caller may see and names the rest, and
-   * records what was shown before it returns (ADR 4). Other domains call this instead of
-   * reading the tables. Pass `groups` to load, show and record less than the whole record.
+   * records what was shown (ADR 4). Other domains call this instead of reading the tables.
+   * Inside a transaction the read is recorded when that ends, also if it rolls back, so a
+   * caller may use the record in an error. Pass `groups` to load, show and record less.
    */
   async open(
     ctx: TenantContext,
@@ -80,8 +81,8 @@ export class PatientsService {
     groups: readonly PatientFieldGroup[] = GROUPS,
   ): Promise<PatientRecord> {
     const grant = await this.access.require(ctx, tx, patientId, 'patient:read');
-    const patient = await tx.patient.findUniqueOrThrow({
-      where: { id: patientId },
+    const patient = await tx.patient.findFirstOrThrow({
+      where: { id: patientId, clinicGroupId: ctx.clinicGroupId },
       // Clinic names are Clinics' data, read here through the registration rows.
       include: { clinics: { select: { clinic: { select: { id: true, name: true } } } } },
     });
@@ -109,7 +110,7 @@ export class PatientsService {
       ...(demographics && asked('demographics') && { demographics }),
       withheld: withheld.filter(asked),
     };
-    await this.audit.record(ctx, tx, {
+    await this.audit.recordAlways(ctx, tx, {
       action: 'patient:read',
       resourceType: 'patient',
       resourceId: patientId,

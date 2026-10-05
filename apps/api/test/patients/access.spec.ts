@@ -99,14 +99,44 @@ describe('access to one patient', () => {
     ]);
   });
 
-  it('says not found for another clinic group, to anyone, and records nothing', async () => {
+  it('says not found for another clinic group, to anyone, and records the attempt', async () => {
     const callers = [w.staff('physician'), w.portal(w.foreign), systemContext(w.group.id, 'job')];
     for (const ctx of callers) {
       await expect(
         access.require(ctx, db.for(ctx), w.foreign.id, 'patient:read'),
       ).rejects.toMatchObject({ status: 404, code: 'patient-not-found' });
     }
-    expect(await t.prisma.auditEvent.count()).toBe(0);
+    // In the caller's own group, with the ID that was asked for, and not as a patient.
+    const attempt = {
+      clinicGroupId: w.group.id,
+      action: 'patient:read',
+      resourceType: 'patient',
+      resourceId: w.foreign.id,
+      patientId: null,
+      outcome: 'denied',
+    };
+    expect(await t.prisma.auditEvent.findMany()).toMatchObject([attempt, attempt, attempt]);
+  });
+
+  it('keeps to the caller’s clinic group whatever client it is given', async () => {
+    // A job that walks every group has a client that sees them all.
+    const everything = db.unscoped;
+    const job = systemContext(w.group.id, 'job');
+    const sameId = w.portal(w.foreign);
+    for (const ctx of [job, sameId, w.staff('physician')]) {
+      await expect(
+        access.require(ctx, everything, w.foreign.id, 'patient:read'),
+      ).rejects.toMatchObject({ status: 404, code: 'patient-not-found' });
+      await expect(
+        t.app.get(PatientsService).open(ctx, everything, w.foreign.id),
+      ).rejects.toMatchObject({ status: 404 });
+    }
+    const own = await access.require(job, everything, w.lovelace.id, 'patient:read');
+    expect(own.basis).toBe('system');
+
+    const rows = await t.prisma.auditEvent.findMany();
+    expect(rows).toHaveLength(6);
+    expect(rows.map((row) => row.clinicGroupId)).toEqual(Array(6).fill(w.group.id));
   });
 
   it('lets patients reach their own record and nobody else’s', async () => {
@@ -171,10 +201,11 @@ describe('the audited read, as other domains use it', () => {
     ]);
   });
 
-  it('records the read in the caller’s transaction, and as the system for a job', async () => {
+  it('records a read made in a transaction when that has ended, as the system for a job', async () => {
     const job = systemContext(w.group.id, 'reminders');
     await db.transaction(job, async (tx) => {
       const record = await patients.open(job, tx, w.byron.id);
+      expect(await t.prisma.auditEvent.count()).toBe(0);
       expect(record.withheld).toEqual([]);
       expect(Object.keys(record)).toEqual(
         expect.arrayContaining(['identity', 'demographics', 'clinics']),
@@ -183,6 +214,32 @@ describe('the audited read, as other domains use it', () => {
     expect(await t.prisma.auditEvent.findMany()).toMatchObject([
       { actorKind: 'system', actorAccountId: null, fieldGroups: ['identity', 'demographics'] },
     ]);
+  });
+
+  it('keeps the record of a read when the transaction around it rolls back', async () => {
+    const nurse = w.staff('nurse');
+    // What booking will do: read the patient, then fail and name them in the error.
+    const work = db.transaction(nurse, async (tx) => {
+      await tx.patient.updateMany({ where: { id: w.lovelace.id }, data: { familyName: 'Lost' } });
+      const { identity } = await patients.open(nurse, tx, w.lovelace.id);
+      throw new Error(`No slot for ${identity?.givenName}`);
+    });
+    await expect(work).rejects.toThrow('No slot for Ada');
+    expect(await t.prisma.patient.count({ where: { familyName: 'Lost' } })).toBe(0);
+    expect(await t.prisma.auditEvent.findMany()).toMatchObject([
+      { action: 'patient:read', patientId: w.lovelace.id, outcome: 'allowed' },
+    ]);
+  });
+
+  it('fails the transaction when its reads cannot be recorded', async () => {
+    const broken = { ...w.staff('nurse'), sessionId: 'not-a-uuid' };
+    const work = db.transaction(broken, async (tx) => {
+      await tx.patient.updateMany({ where: { id: w.lovelace.id }, data: { familyName: 'Saved' } });
+      return patients.open(broken, tx, w.lovelace.id);
+    });
+    await expect(work).rejects.toThrow();
+    // The change is committed by then. The record that was read never leaves.
+    expect(await t.prisma.patient.count({ where: { familyName: 'Saved' } })).toBe(1);
   });
 
   it('refuses before it reads, and fails when the audit cannot be written', async () => {

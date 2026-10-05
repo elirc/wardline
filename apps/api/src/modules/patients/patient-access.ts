@@ -3,7 +3,6 @@ import type { Db } from '@wardline/db';
 import { grantFor, type Permission } from '@wardline/permissions';
 import { AuditService, type AuditEntry } from '../../platform/audit';
 import { subjectOf, type TenantContext } from '../../platform/context';
-import { Database } from '../../platform/database';
 import { forbidden, notFound } from '../../platform/problem';
 
 /** Why somebody may do something to one patient. */
@@ -47,15 +46,13 @@ type Decision = Pick<PatientGrant, 'basis' | 'clinicId'>;
  */
 @Injectable()
 export class PatientAccess {
-  constructor(
-    private readonly db: Database,
-    private readonly audit: AuditService,
-  ) {}
+  constructor(private readonly audit: AuditService) {}
 
   /**
    * Returns how the caller may use `permission` on this patient, or refuses. A patient outside
-   * the caller's clinic group is a 404. Anything else that is not allowed is a 403, and is
-   * recorded with the patient's ID. Pass the transaction the work runs in.
+   * the caller's clinic group is the same 404 as no patient at all. Anything else that is not
+   * allowed is a 403. Both are recorded in the caller's group, and stay recorded when the
+   * caller's transaction rolls back. Pass the transaction the work runs in.
    */
   async require(
     ctx: TenantContext,
@@ -63,21 +60,19 @@ export class PatientAccess {
     patientId: string,
     permission: Permission,
   ): Promise<PatientGrant> {
-    const facts = await this.factsAbout(tx, patientId);
-    if (!facts) throw notFound('patient');
-
-    const decision = decide(ctx, facts, permission);
-    if (!decision) {
-      // Not through `tx`: the caller's transaction is about to roll back, and the refusal
-      // has to outlive it.
-      await this.audit.record(ctx, this.db.for(ctx), {
+    const facts = await this.factsAbout(ctx, tx, patientId);
+    const decision = facts && decide(ctx, facts, permission);
+    if (!facts || !decision) {
+      await this.audit.recordAlways(ctx, tx, {
         action: permission,
         resourceType: 'patient',
         resourceId: patientId,
-        patientId,
+        // An ID that found nothing here is not recorded as a patient: it may be a patient of
+        // another group, or nobody.
+        ...(facts && { patientId }),
         outcome: 'denied',
       });
-      throw forbidden();
+      throw facts ? forbidden() : notFound('patient');
     }
     return {
       patientId,
@@ -87,9 +82,14 @@ export class PatientAccess {
     };
   }
 
-  private async factsAbout(tx: Db, patientId: string): Promise<PatientFacts | null> {
-    const patient = await tx.patient.findUnique({
-      where: { id: patientId },
+  private async factsAbout(
+    ctx: TenantContext,
+    tx: Db,
+    patientId: string,
+  ): Promise<PatientFacts | null> {
+    // The group is named here and not left to `tx`, which a job may have opened for every group.
+    const patient = await tx.patient.findFirst({
+      where: { id: patientId, clinicGroupId: ctx.clinicGroupId },
       select: { id: true, clinics: { select: { clinicId: true }, orderBy: { id: 'asc' } } },
     });
     return patient && { id: patient.id, clinicIds: patient.clinics.map((row) => row.clinicId) };

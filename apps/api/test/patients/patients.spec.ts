@@ -354,8 +354,13 @@ describe('the patient register over HTTP', () => {
       const foreign = await t.http().get(`${PATIENTS}/${w.foreign.id}`).expect(404);
       const missing = await t.http().get(`${PATIENTS}/${w.group.id}`).expect(404);
       expect(foreign.body.code).toBe('patient-not-found');
-      expect(missing.body.code).toBe(foreign.body.code);
-      expect(await t.prisma.auditEvent.count()).toBe(0);
+      expect(missing.body).toEqual({ ...foreign.body, requestId: missing.body.requestId });
+      // Both attempts are on record in the caller's group, as IDs that were asked for.
+      const attempt = { clinicGroupId: w.group.id, patientId: null, outcome: 'denied' };
+      expect(await t.prisma.auditEvent.findMany({ orderBy: { id: 'asc' } })).toMatchObject([
+        { ...attempt, resourceId: w.foreign.id },
+        { ...attempt, resourceId: w.group.id },
+      ]);
     });
   });
 
@@ -431,10 +436,21 @@ describe('the patient register over HTTP', () => {
       await patch('identity', { version: 1, familyName: 'Taken' }, w.foreign).expect(404);
       expect(await t.prisma.patient.count({ where: { version: { gt: 1 } } })).toBe(0);
       expect(await t.prisma.patientRecordVersion.count()).toBe(0);
-      expect(await t.prisma.auditEvent.findMany({ orderBy: { action: 'asc' } })).toMatchObject([
-        { action: 'patient.demographics:update', patientId: w.lovelace.id, outcome: 'denied' },
+      expect(await t.prisma.auditEvent.findMany({ orderBy: { id: 'asc' } })).toMatchObject([
         { action: 'patient:update', patientId: w.lovelace.id, outcome: 'denied' },
+        { action: 'patient.demographics:update', patientId: w.lovelace.id, outcome: 'denied' },
+        { action: 'patient:update', patientId: null, resourceId: w.foreign.id, outcome: 'denied' },
       ]);
+    });
+
+    it('records every refusal when more arrive at once than there are connections', async () => {
+      caller = w.staff('front_desk', w.south);
+      const attempts = Array.from({ length: 30 }, () =>
+        patch('identity', { version: 1, familyName: 'Taken' }),
+      );
+      const answers = await Promise.all(attempts);
+      expect(answers.map((answer) => answer.status)).toEqual(Array(30).fill(403));
+      expect(await t.prisma.auditEvent.count({ where: { outcome: 'denied' } })).toBe(30);
     });
 
     it('refuses an outdated version, and lets one of two simultaneous edits through', async () => {
