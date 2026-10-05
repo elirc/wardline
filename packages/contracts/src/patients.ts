@@ -92,12 +92,74 @@ export type PatientIdentity = z.infer<typeof patientIdentity>;
 export const patientDemographics = z.object({ sex: patientSex, language: z.string() });
 export type PatientDemographics = z.infer<typeof patientDemographics>;
 
+const phoneNumber = z
+  .string()
+  .trim()
+  .regex(/^\+?[0-9][0-9 ().-]{5,18}[0-9]$/, 'Use a phone number');
+const shortText = z.string().trim().min(1).max(100);
+const emailAddress = z.string().trim().toLowerCase().pipe(z.email().max(254));
+
+export const patientContactKind = z.enum(['phone', 'email', 'address', 'emergency']);
+export type PatientContactKind = z.infer<typeof patientContactKind>;
+
+/** What each kind of contact holds. A patient has at most one of each. */
+export const patientContactFields = {
+  phone: z.object({ phone: phoneNumber }),
+  email: z.object({ email: emailAddress }),
+  address: z.object({
+    line1: shortText,
+    line2: shortText.nullable().default(null),
+    city: shortText,
+    region: shortText,
+    postalCode: z.string().trim().min(2).max(12),
+  }),
+  /** Somebody to call for the patient. */
+  emergency: z.object({
+    name: shortText,
+    relationship: shortText.nullable().default(null),
+    phone: phoneNumber,
+  }),
+} as const satisfies Record<PatientContactKind, z.ZodObject>;
+
+export type PatientContactFields = {
+  [K in PatientContactKind]: z.infer<(typeof patientContactFields)[K]>;
+};
+
+/** Every kind is there. `null` means that none is recorded. */
+export const patientContacts = z.object({
+  phone: patientContactFields.phone.nullable(),
+  email: patientContactFields.email.nullable(),
+  address: patientContactFields.address.nullable(),
+  emergency: patientContactFields.emergency.nullable(),
+});
+export type PatientContacts = z.infer<typeof patientContacts>;
+
+export const insurancePriority = z.enum(['primary', 'secondary']);
+export type InsurancePriority = z.infer<typeof insurancePriority>;
+
+export const insurancePolicy = z.object({
+  id,
+  payer: z.object({ id, name: z.string() }),
+  memberNumber: z.string(),
+  groupNumber: z.string().nullable(),
+  /** Which policy is billed first. Two of one priority never cover the same day. */
+  priority: insurancePriority,
+  validFrom: localDate,
+  /** The last day of cover. `null` while it is open-ended. */
+  validTo: localDate.nullable(),
+});
+export type InsurancePolicy = z.infer<typeof insurancePolicy>;
+
+/** Policies that were not removed, also those that ended. Primary first, then newest first. */
+export const patientInsurance = z.object({ policies: z.array(insurancePolicy) });
+export type PatientInsurance = z.infer<typeof patientInsurance>;
+
 /**
  * One patient, as far as the reader may see them. `withheld` names the field groups that the
  * reader's roles may not see. It follows the roles and never the data, so it does not say
  * whether anything is recorded there: show "you cannot see allergies", never "this patient
- * has allergies you cannot see". `contact`, `insurance` and `allergies` get their shapes
- * when their own routes arrive.
+ * has allergies you cannot see". `allergies` gets its shape when its own routes arrive, and
+ * is absent until then.
  */
 export const patientRecord = z.object({
   id,
@@ -107,6 +169,8 @@ export const patientRecord = z.object({
   clinics: z.array(z.object({ id, name: z.string() })),
   identity: patientIdentity.optional(),
   demographics: patientDemographics.optional(),
+  contact: patientContacts.optional(),
+  insurance: patientInsurance.optional(),
   withheld: z.array(patientFieldGroup),
 });
 export type PatientRecord = z.infer<typeof patientRecord>;
@@ -138,6 +202,63 @@ export const updatePatientDemographicsRequest = z
   })
   .refine(atLeastOneField, nothingToChange);
 export type UpdatePatientDemographicsRequest = z.infer<typeof updatePatientDemographicsRequest>;
+
+// PUT /patients/:id/contacts/:kind, with the fields of that kind, replaces the contact.
+// DELETE /patients/:id/contacts/:kind?version= removes it.
+
+const version = z.number().int();
+
+export const putPatientContactRequests = {
+  phone: patientContactFields.phone.extend({ version }),
+  email: patientContactFields.email.extend({ version }),
+  address: patientContactFields.address.extend({ version }),
+  emergency: patientContactFields.emergency.extend({ version }),
+} as const;
+export type PutPatientContactRequest<K extends PatientContactKind = PatientContactKind> =
+  PatientContactFields[K] & { version: number };
+
+/** The record's version, for requests that have no body. */
+export const versionQuery = z.object({ version: z.coerce.number().int() });
+export type VersionQuery = z.infer<typeof versionQuery>;
+
+// POST /patients/:id/insurance, PATCH and DELETE /patients/:id/insurance/:policyId
+
+const memberNumber = z.string().trim().min(1).max(40);
+const endsAfterItStarts = { message: 'Use a last day on or after the first', path: ['validTo'] };
+
+export const addInsurancePolicyRequest = z
+  .object({
+    version,
+    payerId: id,
+    memberNumber,
+    groupNumber: memberNumber.nullable().default(null),
+    priority: insurancePriority,
+    validFrom: localDate,
+    validTo: localDate.nullable().default(null),
+  })
+  .refine((body) => !body.validTo || body.validTo >= body.validFrom, endsAfterItStarts);
+export type AddInsurancePolicyRequest = z.infer<typeof addInsurancePolicyRequest>;
+
+/** The payer cannot change. Cover by another payer is another policy. */
+export const updateInsurancePolicyRequest = z
+  .object({
+    version,
+    memberNumber: memberNumber.optional(),
+    groupNumber: memberNumber.nullable().optional(),
+    priority: insurancePriority.optional(),
+    validFrom: localDate.optional(),
+    /** Set it to end the cover. `null` makes it open-ended again. */
+    validTo: localDate.nullable().optional(),
+  })
+  .refine(atLeastOneField, nothingToChange);
+export type UpdateInsurancePolicyRequest = z.infer<typeof updateInsurancePolicyRequest>;
+
+// GET /payers
+
+export const payer = z.object({ id, code: z.string(), name: z.string() });
+export type Payer = z.infer<typeof payer>;
+export const payersResponse = page(payer);
+export const payersQuery = pageQuery;
 
 // GET /patients/:id/history
 
