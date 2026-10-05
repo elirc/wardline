@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Db } from '@wardline/db';
 import type { Permission } from '@wardline/permissions';
 import type { TenantContext } from './context';
+import { Database } from './database';
 
 export interface AuditEntry {
   action: Permission;
@@ -18,11 +19,24 @@ export interface AuditEntry {
 }
 
 /**
- * Records who read or changed a patient record (ADR 4). For a change, pass the transaction
- * that makes it. For a read, await this before returning: if it fails, so does the request.
+ * Records who read or changed a patient record (ADR 4). A change uses `record`, with the
+ * transaction that makes it. A read, a search or a refusal uses `recordAlways`. Await either
+ * before returning: if it fails, so does the request.
  */
 @Injectable()
 export class AuditService {
+  constructor(private readonly db: Database) {}
+
+  /**
+   * For what was shown or refused. The entry is kept whatever becomes of the transaction that
+   * `tx` belongs to: it is written once that has ended, on the connection it gave back.
+   * Outside a transaction it is written at once.
+   */
+  async recordAlways(ctx: TenantContext, tx: Db, entry: AuditEntry): Promise<void> {
+    await this.db.afterTransaction(tx, (db) => this.record(ctx, db, entry));
+  }
+
+  /** For a change. The entry shares the fate of `db`, which is the transaction of the change. */
   async record(ctx: TenantContext, db: Db, entry: AuditEntry): Promise<void> {
     const { actor } = ctx;
     await db.auditEvent.create({

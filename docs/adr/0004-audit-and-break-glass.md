@@ -18,12 +18,18 @@ acceptable. Reads far outnumber writes.
 
 Option 3. Services call `AuditService.record` for every read and write of patient data.
 
-- A write is audited in the same transaction as the change.
+- A write is audited in the same transaction as the change. Neither exists without the other.
 - A read is audited before the response is sent. If the insert fails, the request fails.
+- What was shown or refused stays on record whatever happens next. Inside a transaction the
+  entry waits until the transaction has ended, by commit or by rollback, and is then written
+  on the connection the transaction gave back. So a service may read a patient, fail, and
+  name the patient in its error, and one request never holds two connections.
 - A search or list writes one event with the IDs it returned. Opening a record writes one event
   with the field groups it showed.
 - Refused attempts are recorded too. A refusal for a missing permission names the permission
-  and the request. A refusal for one patient also names the patient.
+  and the request. A refusal for one patient also names the patient. An ID that is no patient
+  of the caller's clinic group is recorded as the ID that was asked for, in the caller's
+  group, and the answer does not say whether it exists elsewhere.
 - Events hold field names, never values. Past values are in `patient_record_versions`, which
   has its own permission.
 - The application's database role can insert and select audit rows, and cannot change them.
@@ -38,4 +44,7 @@ admin is told at once and must review it. The full rules are in the
 - An audit outage stops people from reading records. We prefer that to untracked access.
 - Each record view costs an extra insert, which we expect to add a few milliseconds.
 - A new read path has to call the audit service. Nothing in the database forces it to.
+- The log can hold a read whose request failed afterwards. An entry too many is the cheaper
+  mistake.
+- The wait works only for transactions started through `Database.transaction`.
 - A database administrator can still alter rows. Tamper-evident storage is out of scope.
