@@ -62,7 +62,14 @@ export function useClinic(): ClinicChoice {
 export function ClinicPicker() {
   const { clinics, clinic, choose } = useClinic();
   if (!clinic) return null;
-  if (clinics.length === 1) return <span>{clinic.name}</span>;
+  if (clinics.length === 1) {
+    return (
+      <span>
+        <span className="wl-hidden">Clinic: </span>
+        {clinic.name}
+      </span>
+    );
+  }
   return (
     <SelectField label="Clinic" value={clinic.id} onChange={(event) => choose(event.target.value)}>
       {clinics.map(({ id, name }) => (

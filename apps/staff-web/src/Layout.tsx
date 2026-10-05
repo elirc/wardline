@@ -1,20 +1,20 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { Button, ErrorNotice, MainArea } from '@wardline/ui';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { signOut } from './identity/api';
 import { ClinicPicker } from './identity/clinic';
-import { endSession, useCan, useSession } from './identity/session';
+import { useCan, useEndSession, useSession } from './identity/session';
 import { NAV_ITEMS, type NavItem } from './navigation';
 
 export function Layout({ items = NAV_ITEMS }: { items?: NavItem[] }) {
   const { pathname } = useLocation();
   const me = useSession();
   const can = useCan();
-  const client = useQueryClient();
+  const end = useEndSession();
   // Only once the API has ended the session. Until then the cookie still opens everything.
   const leave = useMutation({
     mutationFn: signOut,
-    onSuccess: () => endSession(client, 'signed-out'),
+    onSuccess: () => end('signed-out'),
   });
   return (
     <div className="wl-shell">

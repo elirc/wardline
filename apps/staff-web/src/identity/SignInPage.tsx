@@ -13,7 +13,7 @@ import {
 import { useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router';
 import { confirmCode, signIn, type Credentials } from './api';
-import { refreshSession, useSessionState, type SignInState } from './session';
+import { expectCode, refreshSession, useSessionState, type SignInState } from './session';
 
 const ARRIVALS: Record<NonNullable<SignInState['notice']>, string> = {
   expired: 'Your session ended. Sign in again to carry on where you were.',
@@ -48,7 +48,7 @@ export function SignInPage() {
   const me = session.data?.me;
   if (me) {
     const mine = !state?.accountId || state.accountId === me.accountId;
-    return <Navigate to={(mine && state?.from) || '/'} replace />;
+    return <Navigate to={mine ? inside(state?.from) : '/'} replace />;
   }
 
   const step = moved ?? (session.data?.codeNeeded ? 'code' : 'password');
@@ -78,6 +78,14 @@ export function SignInPage() {
       </p>
     </>
   );
+}
+
+/**
+ * A path in this app, or the first page. An address such as `//example.com` has a path that a
+ * browser would read as another site.
+ */
+function inside(from: string | undefined): string {
+  return from && /^\/(?![/\\])/.test(from) ? from : '/';
 }
 
 type Missing = Partial<Record<keyof Credentials, string>>;
@@ -110,7 +118,10 @@ function PasswordStep({
       return answer;
     },
     onSuccess: (answer) => {
-      if (answer.status === 'mfa-required') onCodeNeeded();
+      if (answer.status === 'mfa-required') {
+        expectCode(client);
+        onCodeNeeded();
+      }
     },
     onError: () => {
       // The password has to be typed again, so that is where the person continues.

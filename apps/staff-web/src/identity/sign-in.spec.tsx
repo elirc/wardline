@@ -128,6 +128,16 @@ describe('the code step', () => {
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
   });
 
+  it('still asks for the code when the page is opened again without loading', async () => {
+    clinicSystem();
+    const { router } = open('/');
+    await enterPassword();
+    await screen.findByLabelText('Code');
+    await router.navigate('/');
+    await enterCode();
+    expect(await screen.findByRole('heading', { name: 'Today' })).toBeVisible();
+  });
+
   it('does not send anything that is not six digits', async () => {
     const system = clinicSystem();
     open('/');

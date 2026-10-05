@@ -103,10 +103,13 @@ The full rules are in the [permissions matrix](permissions-matrix.md).
 - The app asks `GET /session` when it opens and keeps the answer. Screens read it with
   `useSession()`. Someone who is not signed in is sent to `/sign-in`, and comes back to the
   page they asked for.
-- When any request is answered `not-signed-in`, the app forgets the person: it empties the
-  query cache and shows the sign-in page. Signing in again as the same person returns to the
-  page they were on. Signing out does the same once the API has ended the session, and the
-  next person starts on the first page.
+- What is loaded for a person is kept in a query cache of their own (`PersonCache` in
+  `packages/ui`). When the account changes or goes away, however the app finds out, the screens
+  start again with an empty cache: a request answered `not-signed-in`, the session check when
+  the tab gets the focus back, sign-out, or a sign-in as somebody else in another tab. An answer
+  that arrives late lands in the old cache, which nothing reads.
+- Signing in again as the same person returns to the page they were on. Anybody else starts on
+  the first page. Sign-out clears the screen once the API has ended the session.
 - Each link in the navigation names the permission its screen needs, and is hidden from people
   whose `permissions` lack it. This is for tidiness. The API refuses what it has to refuse.
 - The chosen clinic is where lists and new records start. It is a filter, kept per person in

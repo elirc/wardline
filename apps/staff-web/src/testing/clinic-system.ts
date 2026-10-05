@@ -52,12 +52,16 @@ const problem = (status: number, code: string): Answer => [
  * Stands in for the API, as far as the browser can tell: sign-in in two steps, lock-out, reset
  * links, and a session that can end at any moment. `routes` are answers for signed-in people.
  */
-export function clinicSystem(people: Person[] = [dana, sam], routes: Record<string, unknown> = {}) {
+export function clinicSystem(
+  people: Person[] = [dana, sam],
+  routes: Record<string, (who: Me) => unknown> = {},
+) {
   // Copies, so that a changed password does not leak into the next test.
   const accounts = people.map((one) => ({ ...one }));
   let halfway: Person | undefined;
   let current: Person | undefined;
   let reachable = true;
+  let held: Promise<void> | undefined;
   const wrongPasswords = new Map<Person, number>();
   let wrongCodes = 0;
   const links = new Map<string, Person>();
@@ -114,7 +118,8 @@ export function clinicSystem(people: Person[] = [dana, sam], routes: Record<stri
         return [202];
       default:
         if (!current) return problem(401, 'not-signed-in');
-        return call in routes ? [200, routes[call]] : problem(404, 'route-not-found');
+        const route = routes[call];
+        return route ? [200, route(current.me)] : problem(404, 'route-not-found');
     }
   }
 
@@ -125,6 +130,8 @@ export function clinicSystem(people: Person[] = [dana, sam], routes: Record<stri
     if (!reachable) throw new TypeError('Failed to fetch');
     const [status, data] = answer(call, (body ?? {}) as Record<string, string>);
     const text = data === undefined ? '' : JSON.stringify(data);
+    // Decided when the request arrived, and delivered late.
+    if (!call.includes('/session')) await held;
     return { ok: status < 400, status, text: async () => text };
   }) as unknown as typeof fetch;
 
@@ -151,6 +158,17 @@ export function clinicSystem(people: Person[] = [dana, sam], routes: Record<stri
         accounts.find(({ email }) => email === who.email)!,
       );
       return '/reset-password/link-1';
+    },
+    /** Answers for the person's screens wait until the function this returns is called. */
+    hold() {
+      let release = () => {};
+      held = new Promise((resolve) => {
+        release = () => {
+          held = undefined;
+          resolve();
+        };
+      });
+      return release;
     },
     setReachable(value: boolean) {
       reachable = value;
