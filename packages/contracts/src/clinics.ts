@@ -1,8 +1,7 @@
+import { STAFF_ROLES } from '@wardline/permissions';
 import { z } from 'zod';
 import { id, localDate, pageQuery } from './common';
 
-/** Roles that a person holds at a clinic, in the order the permissions matrix lists them. */
-export const STAFF_ROLES = ['physician', 'nurse', 'front_desk', 'billing', 'clinic_admin'] as const;
 export const staffRole = z.enum(STAFF_ROLES);
 export type StaffRole = z.infer<typeof staffRole>;
 

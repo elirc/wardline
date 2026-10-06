@@ -6,7 +6,8 @@ const FOUNDATION = ['identity', 'clinics', 'privacy'];
 
 const MAY_CALL = {
   identity: [],
-  clinics: [],
+  // Only to end a person's sessions when they leave. Identity calls nobody, so there is no loop.
+  clinics: ['identity'],
   privacy: [],
   patients: FOUNDATION,
   scheduling: [...FOUNDATION, 'patients'],
