@@ -314,3 +314,46 @@ a {
   gap: 1rem;
   margin: 1rem 0;
 }
+
+.wl-form-row {
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  align-items: end;
+}
+
+.wl-section {
+  margin: 1.5rem 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-radius);
+  background: var(--wl-surface);
+}
+
+.wl-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem 1.5rem;
+  margin: 0.75rem 0;
+}
+
+.wl-facts dt {
+  color: var(--wl-muted);
+  font-size: 0.875rem;
+}
+
+.wl-facts dd {
+  margin: 0;
+}
+
+/* Hidden from this person, which is not the same as empty. */
+.wl-withheld {
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--wl-muted);
+  background: var(--wl-page);
+}
+
+.wl-table caption {
+  padding: 0.5rem 0;
+  color: var(--wl-muted);
+  text-align: left;
+}

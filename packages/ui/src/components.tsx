@@ -154,10 +154,17 @@ export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () =
   );
 }
 
-export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
+interface PageHeaderProps {
+  title: string;
+  /** For the browser's tab and history, when the title names a patient. */
+  tabTitle?: string;
+  actions?: ReactNode;
+}
+
+export function PageHeader({ title, tabTitle = title, actions }: PageHeaderProps) {
   return (
     <header className="wl-page-header">
-      <title>{`${title} · Wardline`}</title>
+      <title>{`${tabTitle} · Wardline`}</title>
       <h1>{title}</h1>
       {actions && <div className="wl-actions">{actions}</div>}
     </header>

@@ -26,7 +26,16 @@ export const dana: Person = {
       { ...HARBOUR, roles: ['front_desk'] },
       { ...MILL, roles: ['front_desk'] },
     ],
-    permissions: ['patient:search', 'patient:read', 'clinic:read'],
+    permissions: [
+      'patient:search',
+      'patient:create',
+      'patient:read',
+      'patient:update',
+      'patient.demographics:read',
+      'patient.demographics:update',
+      'patient.history:read',
+      'clinic:read',
+    ],
   },
 };
 
@@ -43,19 +52,27 @@ export const sam: Person = {
   },
 };
 
-const problem = (status: number, code: string): Answer => [
+const problem = (status: number, code: string, more?: object): Answer => [
   status,
-  { type: 'about:blank', title: code, status, code },
+  { type: 'about:blank', title: code, status, code, ...more },
 ];
+
+/** An answer from a route that is not a plain 200. */
+class Reply {
+  constructor(readonly answer: Answer) {}
+}
+export const refuse = (status: number, code: string, more?: object) =>
+  new Reply(problem(status, code, more));
+
+/** What a route is given: who asks, and what they sent. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read whatever was sent
+export type Route = (who: Me, body: any) => unknown;
 
 /**
  * Stands in for the API, as far as the browser can tell: sign-in in two steps, lock-out, reset
  * links, and a session that can end at any moment. `routes` are answers for signed-in people.
  */
-export function clinicSystem(
-  people: Person[] = [dana, sam],
-  routes: Record<string, (who: Me) => unknown> = {},
-) {
+export function clinicSystem(people: Person[] = [dana, sam], routes: Record<string, Route> = {}) {
   // Copies, so that a changed password does not leak into the next test.
   const accounts = people.map((one) => ({ ...one }));
   let halfway: Person | undefined;
@@ -119,7 +136,9 @@ export function clinicSystem(
       default: {
         if (!current) return problem(401, 'not-signed-in');
         const route = routes[call];
-        return route ? [200, route(current.me)] : problem(404, 'route-not-found');
+        if (!route) return problem(404, 'route-not-found');
+        const result = route(current.me, body);
+        return result instanceof Reply ? result.answer : [200, result];
       }
     }
   }
