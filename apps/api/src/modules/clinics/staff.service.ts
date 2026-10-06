@@ -1,13 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import {
-  STAFF_ROLES,
-  type Page,
-  type StaffAssignmentsUpdate,
-  type StaffInvite,
-  type StaffListQuery,
-  type StaffMember,
+import type {
+  Page,
+  StaffAssignmentsUpdate,
+  StaffInvite,
+  StaffListQuery,
+  StaffMember,
 } from '@wardline/contracts';
 import type { Db, Prisma } from '@wardline/db';
+import { STAFF_ROLES } from '@wardline/permissions';
 import { addDays, localDateAt, type LocalDate } from '@wardline/time';
 import { AuditService } from '../../platform/audit';
 import type { TenantContext } from '../../platform/context';
@@ -15,6 +15,7 @@ import { decodeCursor, toPage } from '../../platform/cursor';
 import { Database } from '../../platform/database';
 import { Outbox } from '../../platform/events';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/problem';
+import { IdentityService } from '../identity';
 import { isUniqueViolation, reaches, reachOf, recordingRefusals, Refused } from './refusal';
 
 const withRoles = {
@@ -51,6 +52,7 @@ export class StaffService {
     private readonly db: Database,
     private readonly audit: AuditService,
     private readonly outbox: Outbox,
+    private readonly identity: IdentityService,
   ) {}
 
   /**
@@ -247,7 +249,7 @@ export class StaffService {
         }
         await tx.staffMember.update({ where: { id: member.id }, data: { status: 'left' } });
         await tx.account.update({ where: { id: member.accountId }, data: { status: 'disabled' } });
-        await this.endSessions(tx, member.accountId);
+        await this.identity.endSessions(ctx, tx, member.accountId);
         await this.audit.record(ctx, tx, managing(member.id));
       }),
     );
@@ -307,13 +309,6 @@ export class StaffService {
     await tx.staffAssignment.updateMany({
       where: { id: { in: rows.map((row) => row.id) } },
       data: { endsOn: toColumn(addDays(clinic.today, -1)) },
-    });
-  }
-
-  private async endSessions(tx: Db, accountId: string) {
-    await tx.session.updateMany({
-      where: { accountId, revokedAt: null },
-      data: { revokedAt: new Date() },
     });
   }
 
