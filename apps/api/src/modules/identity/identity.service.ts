@@ -41,4 +41,45 @@ export class IdentityService {
       invitation: true,
     });
   }
+
+  /**
+   * Opens the account of someone who is joining the staff. It cannot sign in until a password
+   * is chosen for it. Returns the account's ID, or null when a staff account of this group
+   * already has the address. A patient's account with the same address is no obstacle, and
+   * the caller learns nothing about it.
+   */
+  async openStaffAccount(ctx: TenantContext, tx: Db, email: string): Promise<string | null> {
+    const held = await tx.account.findFirst({
+      where: { kind: 'staff', email },
+      select: { id: true },
+    });
+    if (held) return null;
+    const { id } = await tx.account.create({
+      data: { clinicGroupId: ctx.clinicGroupId, kind: 'staff', status: 'invited', email },
+    });
+    return id;
+  }
+
+  /**
+   * Closes an account for good and signs it out everywhere, for example when the person
+   * leaves. Pass the transaction that makes that change.
+   */
+  async closeAccount(ctx: TenantContext, tx: Db, accountId: string): Promise<void> {
+    await tx.account.update({ where: { id: accountId }, data: { status: 'disabled' } });
+    await this.endSessions(ctx, tx, accountId);
+  }
+
+  /** The address each account signs in with. Callers decide who may see one. */
+  async emailsOf(
+    _ctx: TenantContext,
+    db: Db,
+    accountIds: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (accountIds.length === 0) return new Map();
+    const accounts = await db.account.findMany({
+      where: { id: { in: [...accountIds] } },
+      select: { id: true, email: true },
+    });
+    return new Map(accounts.map(({ id, email }) => [id, email]));
+  }
 }

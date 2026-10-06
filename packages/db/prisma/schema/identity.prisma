@@ -36,7 +36,8 @@ model Account {
   patient        Patient?
 
   @@unique([clinicGroupId, id])
-  @@unique([clinicGroupId, email])
+  /// Per kind, so that one person can be a patient and a member of staff with one address.
+  @@unique([clinicGroupId, kind, email])
   @@map("accounts")
 }
 
