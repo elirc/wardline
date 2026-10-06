@@ -10,10 +10,12 @@ import { SignInPage } from './identity/SignInPage';
 import { Layout } from './Layout';
 import type { NavItem } from './navigation';
 import { NotFoundPage } from './NotFoundPage';
+import { patientScreens } from './patients';
 
 /** Screens for signed-in people. Each domain adds its own. */
 const SCREENS: RouteObject[] = [
   { index: true, element: <HomePage /> },
+  ...patientScreens,
   { path: '*', element: <NotFoundPage /> },
 ];
 

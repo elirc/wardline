@@ -1,4 +1,5 @@
 import type { Permission } from '@wardline/permissions';
+import { patientLinks } from './patients';
 
 export interface NavItem {
   to: string;
@@ -8,4 +9,4 @@ export interface NavItem {
 }
 
 /** Each domain adds its own links here, in the order they appear. */
-export const NAV_ITEMS: NavItem[] = [{ to: '/', label: 'Today' }];
+export const NAV_ITEMS: NavItem[] = [{ to: '/', label: 'Today' }, ...patientLinks];

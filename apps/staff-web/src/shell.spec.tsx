@@ -252,6 +252,8 @@ describe('signing out', () => {
     await userEvent.tab();
     expect(screen.getByRole('link', { name: 'Today' })).toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole('link', { name: 'Patients' })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole('combobox', { name: 'Clinic' })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole('button', { name: 'Sign out' })).toHaveFocus();
