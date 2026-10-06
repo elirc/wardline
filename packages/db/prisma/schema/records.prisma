@@ -44,6 +44,8 @@ model Patient {
   clinics    PatientClinic[]
   versions   PatientRecordVersion[]
   consents   Consent[]
+  contacts   PatientContact[]
+  policies   InsurancePolicy[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, recordNumber])
@@ -91,4 +93,95 @@ model PatientRecordVersion {
   // IDs are uuidv7, so this index also gives a patient's changes in the order they happened.
   @@index([clinicGroupId, patientId, id])
   @@map("patient_record_versions")
+}
+
+enum PatientContactKind {
+  phone
+  email
+  address
+  /// Somebody to call for the patient.
+  emergency
+
+  @@map("patient_contact_kind")
+}
+
+enum InsurancePriority {
+  primary
+  secondary
+
+  @@map("insurance_priority")
+}
+
+/// One way to reach a patient. A patient has at most one row of each kind that is not deleted,
+/// and each kind fills its own columns.
+model PatientContact {
+  id            String             @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String             @map("clinic_group_id") @db.Uuid
+  patientId     String             @map("patient_id") @db.Uuid
+  kind          PatientContactKind
+  /// Of the emergency contact.
+  name          String?
+  relationship  String?
+  phone         String?
+  email         String?
+  line1         String?
+  line2         String?
+  city          String?
+  region        String?
+  postalCode    String?            @map("postal_code")
+  /// Set when the contact is removed. Normal queries skip the row.
+  deletedAt     DateTime?          @map("deleted_at") @db.Timestamptz(3)
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@index([clinicGroupId, patientId])
+  @@map("patient_contacts")
+}
+
+/// An insurer. Invented, like every code set here (D6).
+model Payer {
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String    @map("clinic_group_id") @db.Uuid
+  /// Short and stable, such as "NORTHSTAR". Never reused, also after the payer is removed.
+  code          String
+  name          String
+  /// Set when the payer can no longer be chosen. Policies that name it keep doing so.
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  clinicGroup ClinicGroup       @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
+  policies    InsurancePolicy[]
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, code])
+  @@map("payers")
+}
+
+/// Cover by one payer for a period. A policy that ended keeps its row and gets `validTo`.
+/// `deletedAt` is for a policy that should never have been entered.
+model InsurancePolicy {
+  id            String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String            @map("clinic_group_id") @db.Uuid
+  patientId     String            @map("patient_id") @db.Uuid
+  payerId       String            @map("payer_id") @db.Uuid
+  memberNumber  String            @map("member_number")
+  groupNumber   String?           @map("group_number")
+  /// Which policy is billed first. Two policies of one priority never cover the same day.
+  priority      InsurancePriority
+  validFrom     DateTime          @map("valid_from") @db.Date
+  /// The last day of cover. Empty while it is open-ended.
+  validTo       DateTime?         @map("valid_to") @db.Date
+  deletedAt     DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  payer   Payer   @relation(fields: [clinicGroupId, payerId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, id])
+  @@index([clinicGroupId, patientId])
+  @@map("insurance_policies")
 }

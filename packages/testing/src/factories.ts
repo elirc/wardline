@@ -2,7 +2,9 @@ import type {
   AppointmentType,
   Clinic,
   ClinicGroup,
+  InsurancePolicy,
   Patient,
+  Payer,
   PrismaClient,
   StaffMember,
   StaffRole,
@@ -115,6 +117,40 @@ export function factories(prisma: PrismaClient) {
         })),
       });
       return patient;
+    },
+
+    async payer(
+      group: Pick<ClinicGroup, 'id'>,
+      data: Partial<Pick<Payer, 'code' | 'name' | 'deletedAt'>> = {},
+    ) {
+      const n = next();
+      return prisma.payer.create({
+        data: { clinicGroupId: group.id, code: `PAYER${n}`, name: `Payer ${n}`, ...data },
+      });
+    },
+
+    /** A primary policy without an end, unless told otherwise. */
+    async policy(
+      patient: Pick<Patient, 'id' | 'clinicGroupId'>,
+      payer: Pick<Payer, 'id'>,
+      data: Partial<
+        Pick<
+          InsurancePolicy,
+          'memberNumber' | 'groupNumber' | 'priority' | 'validFrom' | 'validTo' | 'deletedAt'
+        >
+      > = {},
+    ) {
+      return prisma.insurancePolicy.create({
+        data: {
+          clinicGroupId: patient.clinicGroupId,
+          patientId: patient.id,
+          payerId: payer.id,
+          memberNumber: `M${next()}`,
+          priority: 'primary',
+          validFrom: new Date('2026-01-01'),
+          ...data,
+        },
+      });
     },
 
     /** Makes a staff member bookable. */

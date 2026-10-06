@@ -36,6 +36,7 @@ model ClinicGroup {
   accounts       Account[]
   serviceClients ServiceClient[]
   featureFlags   FeatureFlag[]
+  payers         Payer[]
 
   appointmentTypes AppointmentType[]
 
