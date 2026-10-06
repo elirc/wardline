@@ -24,13 +24,16 @@ export class PasswordResetService {
   /** Asks for a link by email. The caller learns nothing about whether the account exists. */
   async request({ group, email }: PasswordResetRequest, address: string): Promise<void> {
     await this.limiter.count(REQUEST_LIMIT, address);
-    const account = await this.db.unscoped.account.findFirst({
+    // One person can hold a staff account and a patient account with one address. The request
+    // does not say which is meant, so each gets its own link.
+    const accounts = await this.db.unscoped.account.findMany({
       where: { email, clinicGroup: { slug: group }, status: { not: 'disabled' } },
     });
-    if (!account) return;
-    await this.outbox.publish(account, this.db.unscoped, 'account.password-reset-requested', {
-      accountId: account.id,
-    });
+    for (const account of accounts) {
+      await this.outbox.publish(account, this.db.unscoped, 'account.password-reset-requested', {
+        accountId: account.id,
+      });
+    }
   }
 
   /** Sets the password from a link, once, and signs the account out everywhere. */
