@@ -6,7 +6,7 @@ const FOUNDATION = ['identity', 'clinics', 'privacy'];
 
 const MAY_CALL = {
   identity: [],
-  // Only to end a person's sessions when they leave. Identity calls nobody, so there is no loop.
+  // For the accounts of people who join and leave. Identity calls nobody, so there is no loop.
   clinics: ['identity'],
   privacy: [],
   patients: FOUNDATION,

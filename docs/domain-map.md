@@ -76,8 +76,9 @@ Domain owners build their own screens.
 4. **Events carry IDs and facts, not patient details.** A consumer that needs more asks the
    owning service.
 5. **Direct calls never form a loop.** The foundation domains call nobody else. If one needs a
-   fact, the caller passes it in. One call is allowed inside the foundation: Clinics asks
-   Identity to end a person's sessions when they leave. Identity calls nobody.
+   fact, the caller passes it in. One exception inside the foundation: Clinics asks
+   Identity to open the account of someone who is invited, and to close it and end its
+   sessions when they leave. Identity calls nobody.
 6. **Changing an event or a service signature needs both owners** on the pull request.
 
 ## Changes that need several owners
