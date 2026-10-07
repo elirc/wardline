@@ -33,7 +33,7 @@ a new row.
 | Visit notes | Signed notes stay. An amendment is a new row |
 | Attachments, allergies, charges | `status = void` or `entered_in_error`, with who and why |
 | Appointments | `status = cancelled` |
-| Contacts, insurance policies, availability, appointment types, waitlist entries | Soft delete with `deleted_at`. Normal queries skip these rows |
+| Contacts, insurance policies, payers, availability, appointment types, waitlist entries | Soft delete with `deleted_at`. Normal queries skip these rows |
 | Sessions, password resets, idempotency keys | Really deleted by a nightly job after they expire |
 
 ## Identity and clinics
@@ -142,6 +142,13 @@ erDiagram
   `status`, `restricted`, `account_id`, `merged_into_id`, `version`.
 - `patient_clinics`: one row per clinic where the patient is registered. Staff reach a patient
   through these rows.
+- `patient_contacts`: `kind` (`phone`, `email`, `address`, `emergency`) and the columns of that
+  kind. At most one of each kind that is not deleted.
+- `payers`: `code`, `name`. A removed payer cannot be chosen, and policies keep naming it.
+- `insurance_policies`: payer, `member_number`, `group_number`, `priority` (`primary`,
+  `secondary`), `valid_from`, `valid_to`. A policy that ended gets `valid_to` and stays. Only
+  one that should never have been entered gets `deleted_at`. Two policies of one priority
+  never cover the same day, so each day has at most one policy to bill first.
 - `care_team_members`: the staff who keep access when a patient is restricted.
 - `visits`: `status` (`open`, `completed`), `opened_at`, `completed_at`. One per appointment.
 - `visit_notes`: `kind`, `body`, `status` (`draft`, `signed`), `signed_at`, `amends_note_id`.
