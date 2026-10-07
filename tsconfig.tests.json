@@ -12,6 +12,8 @@
   "include": [
     "jest.config.js",
     "scripts/jest/*.ts",
+    "packages/db/seed/**/*.ts",
+    "e2e/**/*.ts",
     "packages/*/src/**/*.spec.ts",
     "apps/*/src/**/*.spec.ts",
     "apps/api/test/**/*.ts"

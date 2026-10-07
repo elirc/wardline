@@ -35,6 +35,7 @@ module.exports = {
       displayName: 'unit',
       testMatch: [
         '<rootDir>/packages/*/src/**/*.spec.ts',
+        '<rootDir>/packages/db/seed/*.spec.ts',
         '<rootDir>/apps/*/src/**/*.spec.ts',
         '<rootDir>/eslint-rules/*.spec.js',
       ],
@@ -43,7 +44,10 @@ module.exports = {
     },
     {
       displayName: 'integration',
-      testMatch: ['<rootDir>/apps/api/test/**/*.spec.ts'],
+      testMatch: [
+        '<rootDir>/apps/api/test/**/*.spec.ts',
+        '<rootDir>/packages/db/seed/test/*.spec.ts',
+      ],
       moduleNameMapper: source,
       transform: typescript,
       globalSetup: '<rootDir>/packages/testing/global-setup.js',
