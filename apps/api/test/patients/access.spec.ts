@@ -214,7 +214,11 @@ describe('the audited read, as other domains use it', () => {
       );
     });
     expect(await t.prisma.auditEvent.findMany()).toMatchObject([
-      { actorKind: 'system', actorAccountId: null, fieldGroups: ['identity', 'demographics'] },
+      {
+        actorKind: 'system',
+        actorAccountId: null,
+        fieldGroups: ['identity', 'contact', 'demographics', 'insurance'],
+      },
     ]);
   });
 

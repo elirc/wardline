@@ -153,7 +153,9 @@ describe('the patient register over HTTP', () => {
           preferredName: 'Amazing Grace',
           dateOfBirth: '1976-12-09',
         },
+        contact: { phone: null, email: null, address: null, emergency: null },
         demographics: { sex: 'female', language: 'en' },
+        insurance: { policies: [] },
         withheld: ['allergies'],
       });
 
@@ -179,7 +181,7 @@ describe('the patient register over HTTP', () => {
       ]);
       // The answer shows the new record, which is a read.
       expect(await audits('patient:read')).toMatchObject([
-        { patientId: body.id, fieldGroups: ['identity', 'demographics'] },
+        { patientId: body.id, fieldGroups: ['identity', 'contact', 'demographics', 'insurance'] },
       ]);
       expect(await t.prisma.outboxEvent.findMany()).toMatchObject([
         {
@@ -277,15 +279,22 @@ describe('the patient register over HTTP', () => {
       dateOfBirth: '1985-12-10',
     });
     const demographics = { sex: 'female', language: 'en' };
+    const groups = () => ({
+      identity: identity(),
+      contact: { phone: null, email: null, address: null, emergency: null },
+      demographics,
+      insurance: { policies: [] },
+    });
+    type Group = keyof ReturnType<typeof groups>;
 
-    // Contact, insurance and allergies have nothing recorded yet. They are still withheld by
-    // name from the roles that may not read them.
-    it.each<[StaffRole, object | undefined, string[]]>([
-      ['physician', demographics, ['insurance']],
-      ['nurse', demographics, ['insurance']],
-      ['front_desk', demographics, ['allergies']],
-      ['billing', undefined, ['demographics', 'allergies']],
-      ['clinic_admin', undefined, ['demographics', 'insurance', 'allergies']],
+    // Allergies have no table yet. They are still withheld by name from the roles that may
+    // not read them.
+    it.each<[StaffRole, Group[], string[]]>([
+      ['physician', ['identity', 'contact', 'demographics'], ['insurance']],
+      ['nurse', ['identity', 'contact', 'demographics'], ['insurance']],
+      ['front_desk', ['identity', 'contact', 'demographics', 'insurance'], ['allergies']],
+      ['billing', ['identity', 'contact', 'insurance'], ['demographics', 'allergies']],
+      ['clinic_admin', ['identity', 'contact'], ['demographics', 'insurance', 'allergies']],
     ])(
       'shows %s the field groups of their role and names the rest',
       async (role, shown, withheld) => {
@@ -296,8 +305,7 @@ describe('the patient register over HTTP', () => {
           status: 'active',
           version: 1,
           clinics: [{ id: w.north.id, name: 'North' }],
-          identity: identity(),
-          ...(shown && { demographics: shown }),
+          ...Object.fromEntries(shown.map((group) => [group, groups()[group]])),
           withheld,
         });
         expect(await t.prisma.auditEvent.findMany()).toMatchObject([
@@ -308,7 +316,7 @@ describe('the patient register over HTTP', () => {
             patientId: w.lovelace.id,
             clinicId: w.north.id,
             actorRoles: [role],
-            fieldGroups: shown ? ['identity', 'demographics'] : ['identity'],
+            fieldGroups: shown,
             outcome: 'allowed',
             requestId: `request-by-${role}`,
           },

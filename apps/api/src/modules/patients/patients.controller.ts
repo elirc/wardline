@@ -1,18 +1,29 @@
-import { Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
 import {
+  addInsurancePolicyRequest,
+  patientContactKind,
   patientHistoryQuery,
   patientSearchRequest,
+  payersQuery,
+  putPatientContactRequests,
   registerPatientRequest,
+  updateInsurancePolicyRequest,
   updatePatientDemographicsRequest,
   updatePatientIdentityRequest,
+  versionQuery,
+  type AddInsurancePolicyRequest,
   type PageQuery,
   type PatientSearchRequest,
+  type PutPatientContactRequest,
   type RegisterPatientRequest,
+  type UpdateInsurancePolicyRequest,
   type UpdatePatientDemographicsRequest,
   type UpdatePatientIdentityRequest,
+  type VersionQuery,
 } from '@wardline/contracts';
 import { Ctx, RequirePermission } from '../../platform/access';
 import type { TenantContext } from '../../platform/context';
+import { ProblemError } from '../../platform/problem';
 import { IdParam, ZodBody, ZodQuery } from '../../platform/validation';
 import { PatientsService } from './patients.service';
 
@@ -63,6 +74,92 @@ export class PatientsController {
     return this.patients.updateDemographics(ctx, id, body);
   }
 
+  // One route per kind, because each kind has its own fields to check.
+  @RequirePermission('patient.contact:update')
+  @Put(':id/contacts/phone')
+  setPhone(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @ZodBody(putPatientContactRequests.phone) body: PutPatientContactRequest<'phone'>,
+  ) {
+    return this.patients.setContact(ctx, id, 'phone', body);
+  }
+
+  @RequirePermission('patient.contact:update')
+  @Put(':id/contacts/email')
+  setEmail(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @ZodBody(putPatientContactRequests.email) body: PutPatientContactRequest<'email'>,
+  ) {
+    return this.patients.setContact(ctx, id, 'email', body);
+  }
+
+  @RequirePermission('patient.contact:update')
+  @Put(':id/contacts/address')
+  setAddress(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @ZodBody(putPatientContactRequests.address) body: PutPatientContactRequest<'address'>,
+  ) {
+    return this.patients.setContact(ctx, id, 'address', body);
+  }
+
+  @RequirePermission('patient.contact:update')
+  @Put(':id/contacts/emergency')
+  setEmergencyContact(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @ZodBody(putPatientContactRequests.emergency) body: PutPatientContactRequest<'emergency'>,
+  ) {
+    return this.patients.setContact(ctx, id, 'emergency', body);
+  }
+
+  @RequirePermission('patient.contact:update')
+  @Delete(':id/contacts/:kind')
+  removeContact(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @Param('kind') kind: string,
+    @ZodQuery(versionQuery) { version }: VersionQuery,
+  ) {
+    const known = patientContactKind.safeParse(kind);
+    if (!known.success) throw new ProblemError(404, 'route-not-found');
+    return this.patients.removeContact(ctx, id, known.data, version);
+  }
+
+  @RequirePermission('patient.insurance:update')
+  @Post(':id/insurance')
+  addPolicy(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @ZodBody(addInsurancePolicyRequest) body: AddInsurancePolicyRequest,
+  ) {
+    return this.patients.addPolicy(ctx, id, body);
+  }
+
+  @RequirePermission('patient.insurance:update')
+  @Patch(':id/insurance/:policyId')
+  updatePolicy(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @IdParam('policyId') policyId: string,
+    @ZodBody(updateInsurancePolicyRequest) body: UpdateInsurancePolicyRequest,
+  ) {
+    return this.patients.updatePolicy(ctx, id, policyId, body);
+  }
+
+  @RequirePermission('patient.insurance:update')
+  @Delete(':id/insurance/:policyId')
+  removePolicy(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @IdParam('policyId') policyId: string,
+    @ZodQuery(versionQuery) { version }: VersionQuery,
+  ) {
+    return this.patients.removePolicy(ctx, id, policyId, version);
+  }
+
   @RequirePermission('patient.history:read')
   @Get(':id/history')
   history(
@@ -71,5 +168,17 @@ export class PatientsController {
     @ZodQuery(patientHistoryQuery) query: PageQuery,
   ) {
     return this.patients.history(ctx, id, query);
+  }
+}
+
+@Controller('payers')
+export class PayersController {
+  constructor(private readonly patients: PatientsService) {}
+
+  // Whoever may read a patient's insurance may see which payers there are.
+  @RequirePermission('patient.insurance:read')
+  @Get()
+  list(@Ctx() ctx: TenantContext, @ZodQuery(payersQuery) query: PageQuery) {
+    return this.patients.payers(ctx, query);
   }
 }

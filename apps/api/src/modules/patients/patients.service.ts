@@ -2,35 +2,49 @@ import { randomInt } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   id as uuid,
+  type AddInsurancePolicyRequest,
+  type InsurancePolicy,
   type Page,
   type PageQuery,
+  type PatientContactFields,
+  type PatientContactKind,
+  type PatientContacts,
   type PatientDemographics,
   type PatientHistoryResponse,
   type PatientIdentity,
+  type PatientInsurance,
   type PatientRecord,
   type PatientSearchRequest,
   type PatientSummary,
+  type Payer,
   type RegisterPatientRequest,
+  type UpdateInsurancePolicyRequest,
   type UpdatePatientDemographicsRequest,
   type UpdatePatientIdentityRequest,
 } from '@wardline/contracts';
-import type { Db, Patient, Prisma } from '@wardline/db';
+import type {
+  Db,
+  InsurancePolicy as PolicyRow,
+  Patient,
+  PatientContact,
+  Prisma,
+} from '@wardline/db';
 import {
   canAtClinic,
   grantFor,
   PATIENT_FIELD_GROUPS,
   pickFieldGroups,
   type PatientFieldGroup,
-  type Permission,
 } from '@wardline/permissions';
 import { AuditService } from '../../platform/audit';
 import { subjectOf, type TenantContext } from '../../platform/context';
 import { decodeCursor, toPage } from '../../platform/cursor';
 import { Database } from '../../platform/database';
 import { Outbox } from '../../platform/events';
-import { conflict, forbidden, ProblemError, unprocessable } from '../../platform/problem';
+import { conflict, forbidden, notFound, ProblemError, unprocessable } from '../../platform/problem';
 import { PatientAccess } from './patient-access';
 import { findSamePeople, lockPersonIdentity, searchPatients } from './patients.sql';
+import { accountOf, changesBetween, RecordChanges, type Fields } from './record-changes';
 
 const GROUPS = Object.keys(PATIENT_FIELD_GROUPS) as PatientFieldGroup[];
 
@@ -47,19 +61,44 @@ function identityOf(patient: Patient): PatientIdentity {
 
 const demographicsOf = ({ sex, language }: Patient): PatientDemographics => ({ sex, language });
 
-type Fields = Record<string, string | null>;
+/** The columns each kind of contact fills. The others stay empty. */
+const CONTACT_COLUMNS = {
+  phone: ['phone'],
+  email: ['email'],
+  address: ['line1', 'line2', 'city', 'region', 'postalCode'],
+  emergency: ['name', 'relationship', 'phone'],
+} as const satisfies Record<PatientContactKind, readonly (keyof PatientContact)[]>;
 
-/** The fields that differ, as the history keeps them. */
-function changesBetween(current: Fields, wanted: Partial<Fields>) {
-  const before: Fields = {};
-  const after: Fields = {};
-  for (const [name, value] of Object.entries(wanted)) {
-    if (value === undefined || value === current[name]) continue;
-    before[name] = current[name] ?? null;
-    after[name] = value;
-  }
-  return Object.keys(after).length > 0 ? { before, after } : null;
+function contactOf<K extends PatientContactKind>(kind: K, row: PatientContact) {
+  const columns: readonly (keyof PatientContact)[] = CONTACT_COLUMNS[kind];
+  const fields = Object.fromEntries(columns.map((column) => [column, row[column]]));
+  return fields as PatientContactFields[K];
 }
+
+const policyFields = (row: PolicyRow) => ({
+  payerId: row.payerId,
+  memberNumber: row.memberNumber,
+  groupNumber: row.groupNumber,
+  priority: row.priority,
+  validFrom: toLocalDate(row.validFrom),
+  validTo: row.validTo && toLocalDate(row.validTo),
+});
+
+function policyOf(row: PolicyRow & { payer: { id: string; name: string } }): InsurancePolicy {
+  const { payerId: _, ...fields } = policyFields(row);
+  return { id: row.id, payer: row.payer, ...fields };
+}
+
+/** A policy as the routes return it. The payer's name stays, also after the payer is removed. */
+const WITH_PAYER = { payer: { select: { id: true, name: true } } } as const;
+const LIVE = { deletedAt: null } as const;
+
+const CONTACT = { entityType: 'patient-contact' } as const;
+const POLICY = { entityType: 'insurance-policy' } as const;
+
+type ContactColumns = Partial<
+  Pick<PatientContact, (typeof CONTACT_COLUMNS)[PatientContactKind][number]>
+>;
 
 @Injectable()
 export class PatientsService {
@@ -68,6 +107,7 @@ export class PatientsService {
     private readonly access: PatientAccess,
     private readonly audit: AuditService,
     private readonly outbox: Outbox,
+    private readonly changes: RecordChanges,
   ) {}
 
   /**
@@ -88,19 +128,22 @@ export class PatientsService {
       // Clinic names are Clinics' data, read here through the registration rows.
       include: { clinics: { select: { clinic: { select: { id: true, name: true } } } } },
     });
+    const asked = (group: PatientFieldGroup) => groups.includes(group);
+    // Not read at all unless it will be shown.
+    const wanted = (group: PatientFieldGroup) =>
+      asked(group) && grant.allows(PATIENT_FIELD_GROUPS[group]);
     const { shown, withheld } = pickFieldGroups(
       {
         identity: identityOf(patient),
         demographics: demographicsOf(patient),
-        // Nothing is recorded in these until their own tables arrive.
-        contact: undefined,
-        insurance: undefined,
+        contact: wanted('contact') ? await this.contactsOf(tx, patientId) : undefined,
+        insurance: wanted('insurance') ? await this.insuranceOf(tx, patientId) : undefined,
+        // Nothing is recorded here until allergies have a table.
         allergies: undefined,
       },
       grant.allows,
     );
-    const asked = (group: PatientFieldGroup) => groups.includes(group);
-    const { identity, demographics } = shown;
+    const { identity, demographics, contact, insurance } = shown;
     const record: PatientRecord = {
       id: patient.id,
       status: patient.status,
@@ -110,6 +153,8 @@ export class PatientsService {
         .sort((a, b) => a.name.localeCompare(b.name)),
       ...(identity && asked('identity') && { identity }),
       ...(demographics && asked('demographics') && { demographics }),
+      ...(contact && { contact }),
+      ...(insurance && { insurance }),
       withheld: withheld.filter(asked),
     };
     await this.audit.recordAlways(ctx, tx, {
@@ -235,15 +280,16 @@ export class PatientsService {
     patientId: string,
     { version, ...wanted }: UpdatePatientIdentityRequest,
   ): Promise<PatientRecord> {
-    return this.change(ctx, patientId, version, {
-      permission: 'patient:update',
-      group: 'identity',
-      current: (patient) => ({ ...identityOf(patient) }),
-      data: ({ dateOfBirth, ...names }) => ({
-        ...names,
-        ...(dateOfBirth && { dateOfBirth: toDate(dateOfBirth) }),
-      }),
-      wanted,
+    return this.edit(ctx, patientId, version, 'patient:update', 'identity', async (tx, patient) => {
+      const changes = changesBetween({ ...identityOf(patient) }, wanted);
+      if (!changes) return null;
+      const { dateOfBirth, ...names } = changes.after;
+      const data = { ...names, ...(dateOfBirth && { dateOfBirth: toDate(dateOfBirth) }) };
+      await tx.patient.update({
+        where: { id: patientId },
+        data: data as Prisma.PatientUncheckedUpdateInput,
+      });
+      return { entityType: 'patient', entityId: patientId, ...changes };
     });
   }
 
@@ -252,13 +298,175 @@ export class PatientsService {
     patientId: string,
     { version, ...wanted }: UpdatePatientDemographicsRequest,
   ): Promise<PatientRecord> {
-    return this.change(ctx, patientId, version, {
-      permission: 'patient.demographics:update',
-      group: 'demographics',
-      current: (patient) => ({ ...demographicsOf(patient) }),
-      data: (fields) => fields,
-      wanted,
+    const permission = 'patient.demographics:update';
+    return this.edit(ctx, patientId, version, permission, 'demographics', async (tx, patient) => {
+      const changes = changesBetween({ ...demographicsOf(patient) }, wanted);
+      if (!changes) return null;
+      await tx.patient.update({ where: { id: patientId }, data: wanted });
+      return { entityType: 'patient', entityId: patientId, ...changes };
     });
+  }
+
+  /** Sets the one contact of a kind, whether or not there was one. */
+  setContact(
+    ctx: TenantContext,
+    patientId: string,
+    kind: PatientContactKind,
+    { version, ...sent }: ContactColumns & { version: number },
+  ): Promise<PatientRecord> {
+    // Only the columns of this kind, whatever else was sent.
+    const columns: readonly (keyof ContactColumns)[] = CONTACT_COLUMNS[kind];
+    const fields: ContactColumns = Object.fromEntries(
+      columns.map((column) => [column, sent[column] ?? null]),
+    );
+    return this.editContact(ctx, patientId, version, async (tx) => {
+      const current = await tx.patientContact.findFirst({ where: { patientId, kind, ...LIVE } });
+      if (!current) {
+        const data = { clinicGroupId: ctx.clinicGroupId, patientId, kind, ...fields };
+        const created = await tx.patientContact.create({ data });
+        return { ...CONTACT, entityId: created.id, before: null, after: fields as Fields };
+      }
+      const changes = changesBetween(contactOf(kind, current) as Fields, fields);
+      if (!changes) return null;
+      await tx.patientContact.update({ where: { id: current.id }, data: fields });
+      return { ...CONTACT, entityId: current.id, ...changes };
+    });
+  }
+
+  /** The row stays, with `deleted_at` set, and normal reads skip it. */
+  removeContact(
+    ctx: TenantContext,
+    patientId: string,
+    kind: PatientContactKind,
+    version: number,
+  ): Promise<PatientRecord> {
+    return this.editContact(ctx, patientId, version, async (tx) => {
+      const current = await tx.patientContact.findFirst({ where: { patientId, kind, ...LIVE } });
+      if (!current) throw notFound('contact');
+      await tx.patientContact.update({
+        where: { id: current.id },
+        data: { deletedAt: new Date() },
+      });
+      const before = contactOf(kind, current) as Fields;
+      return { ...CONTACT, entityId: current.id, before, after: null };
+    });
+  }
+
+  addPolicy(
+    ctx: TenantContext,
+    patientId: string,
+    { version, ...wanted }: AddInsurancePolicyRequest,
+  ): Promise<PatientRecord> {
+    return this.editInsurance(ctx, patientId, version, async (tx) => {
+      const payer = await tx.payer.findFirst({ where: { id: wanted.payerId, ...LIVE } });
+      if (!payer) throw unprocessable('unknown-payer');
+      await this.refuseOverlap(tx, patientId, wanted);
+      const created = await tx.insurancePolicy.create({
+        data: {
+          ...wanted,
+          clinicGroupId: ctx.clinicGroupId,
+          patientId,
+          validFrom: toDate(wanted.validFrom),
+          validTo: wanted.validTo ? toDate(wanted.validTo) : null,
+        },
+      });
+      return { ...POLICY, entityId: created.id, before: null, after: policyFields(created) };
+    });
+  }
+
+  updatePolicy(
+    ctx: TenantContext,
+    patientId: string,
+    policyId: string,
+    { version, ...wanted }: UpdateInsurancePolicyRequest,
+  ): Promise<PatientRecord> {
+    return this.editInsurance(ctx, patientId, version, async (tx) => {
+      const current = await this.livePolicy(tx, patientId, policyId);
+      const changes = changesBetween(policyFields(current), wanted);
+      if (!changes) return null;
+      const now = policyFields(current);
+      const priority = wanted.priority ?? now.priority;
+      const validFrom = wanted.validFrom ?? now.validFrom;
+      const validTo = wanted.validTo === undefined ? now.validTo : wanted.validTo;
+      if (validTo && validTo < validFrom) throw unprocessable('invalid-period');
+      await this.refuseOverlap(tx, patientId, { validFrom, validTo, priority }, policyId);
+      await tx.insurancePolicy.update({
+        where: { id: policyId },
+        data: {
+          ...wanted,
+          validFrom: toDate(validFrom),
+          validTo: validTo ? toDate(validTo) : null,
+        },
+      });
+      return { ...POLICY, entityId: policyId, ...changes };
+    });
+  }
+
+  /** For a policy that should never have been entered. One that ended gets `validTo`. */
+  removePolicy(
+    ctx: TenantContext,
+    patientId: string,
+    policyId: string,
+    version: number,
+  ): Promise<PatientRecord> {
+    return this.editInsurance(ctx, patientId, version, async (tx) => {
+      const current = await this.livePolicy(tx, patientId, policyId);
+      await tx.insurancePolicy.update({ where: { id: policyId }, data: { deletedAt: new Date() } });
+      return { ...POLICY, entityId: policyId, before: policyFields(current), after: null };
+    });
+  }
+
+  /**
+   * The policy that covered the patient on one day, or nothing: the primary one if there is
+   * one, else the secondary. Removed policies never count, and ended ones count for the days
+   * they covered. For Billing, which asks about the day of a visit. Audited as a read of the
+   * insurance group.
+   */
+  async insuranceOn(
+    ctx: TenantContext,
+    tx: Db,
+    patientId: string,
+    date: string,
+  ): Promise<InsurancePolicy | null> {
+    const grant = await this.access.require(ctx, tx, patientId, 'patient.insurance:read');
+    const day = toDate(date);
+    const policy = await tx.insurancePolicy.findFirst({
+      where: {
+        patientId,
+        ...LIVE,
+        validFrom: { lte: day },
+        OR: [{ validTo: null }, { validTo: { gte: day } }],
+      },
+      // The enum is declared primary first.
+      orderBy: { priority: 'asc' },
+      include: WITH_PAYER,
+    });
+    await this.audit.recordAlways(ctx, tx, {
+      action: 'patient.insurance:read',
+      resourceType: 'insurance-policy',
+      ...(policy && { resourceId: policy.id }),
+      fieldGroups: ['insurance'],
+      ...grant.audit,
+    });
+    return policy && policyOf(policy);
+  }
+
+  /** The payers that can be chosen for a new policy, by name. Not patient data. */
+  async payers(ctx: TenantContext, { cursor, limit }: PageQuery): Promise<Page<Payer>> {
+    const [name, id] = cursor ? decodeCursor(cursor, 2) : [];
+    if (id !== undefined && !uuid.safeParse(id).success) {
+      throw new ProblemError(400, 'invalid-cursor');
+    }
+    const rows = await this.db.for(ctx).payer.findMany({
+      where: {
+        ...LIVE,
+        ...(name !== undefined && { OR: [{ name: { gt: name } }, { name, id: { gt: id } }] }),
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take: limit + 1,
+      select: { id: true, code: true, name: true },
+    });
+    return toPage(rows, limit, (row) => [row.name, row.id]);
   }
 
   /** Past changes, newest first, without the field groups the caller may not read. */
@@ -301,54 +509,91 @@ export class PatientsService {
     };
   }
 
-  /** Changes one field group, keeps the old values, and audits it, all in one transaction. */
-  private async change<W extends Partial<Fields>>(
+  /** One edit, and then the record as the caller may see it. */
+  private async edit(
     ctx: TenantContext,
     patientId: string,
     version: number,
-    edit: {
-      permission: Permission;
-      group: PatientFieldGroup;
-      current: (patient: Patient) => Fields;
-      data: (changed: W) => Prisma.PatientUpdateManyMutationInput;
-      wanted: W;
-    },
+    permission: 'patient:update' | `patient.${'demographics' | 'contact' | 'insurance'}:update`,
+    group: PatientFieldGroup,
+    work: Parameters<RecordChanges['apply']>[4],
   ): Promise<PatientRecord> {
-    await this.db.transaction(ctx, async (tx) => {
-      const grant = await this.access.require(ctx, tx, patientId, edit.permission);
-      const patient = await tx.patient.findUniqueOrThrow({ where: { id: patientId } });
-      if (patient.version !== version) throw conflict('outdated-version');
-      if (patient.status !== 'active') throw unprocessable('patient-inactive');
-      const changes = changesBetween(edit.current(patient), edit.wanted);
-      if (!changes) return;
-
-      // Somebody else may have saved since the read above. Then no row matches any more.
-      const { count } = await tx.patient.updateMany({
-        where: { id: patientId, version },
-        data: { ...edit.data(changes.after as W), version: { increment: 1 } },
-      });
-      if (count === 0) throw conflict('outdated-version');
-      await tx.patientRecordVersion.create({
-        data: {
-          clinicGroupId: ctx.clinicGroupId,
-          patientId,
-          entityType: 'patient',
-          entityId: patientId,
-          fieldGroup: edit.group,
-          changedBy: accountOf(ctx),
-          ...changes,
-        },
-      });
-      await this.audit.record(ctx, tx, {
-        action: edit.permission,
-        resourceType: 'patient',
-        resourceId: patientId,
-        fieldGroups: [edit.group],
-        ...grant.audit,
-      });
-    });
+    await this.changes.apply(ctx, patientId, version, { permission, group }, work);
     // The answer shows the record, so it is audited as a read of its own.
     return this.read(ctx, patientId);
+  }
+
+  private editContact(
+    ctx: TenantContext,
+    patientId: string,
+    version: number,
+    work: Parameters<RecordChanges['apply']>[4],
+  ) {
+    return this.edit(ctx, patientId, version, 'patient.contact:update', 'contact', work);
+  }
+
+  private editInsurance(
+    ctx: TenantContext,
+    patientId: string,
+    version: number,
+    work: Parameters<RecordChanges['apply']>[4],
+  ) {
+    return this.edit(ctx, patientId, version, 'patient.insurance:update', 'insurance', work);
+  }
+
+  private async contactsOf(tx: Db, patientId: string): Promise<PatientContacts> {
+    const rows = await tx.patientContact.findMany({ where: { patientId, ...LIVE } });
+    const of = <K extends PatientContactKind>(kind: K) => {
+      const row = rows.find((row) => row.kind === kind);
+      return row ? contactOf(kind, row) : null;
+    };
+    return {
+      phone: of('phone'),
+      email: of('email'),
+      address: of('address'),
+      emergency: of('emergency'),
+    };
+  }
+
+  private async insuranceOf(tx: Db, patientId: string): Promise<PatientInsurance> {
+    const rows = await tx.insurancePolicy.findMany({
+      where: { patientId, ...LIVE },
+      orderBy: [{ priority: 'asc' }, { validFrom: 'desc' }, { id: 'asc' }],
+      include: WITH_PAYER,
+    });
+    return { policies: rows.map(policyOf) };
+  }
+
+  private async livePolicy(tx: Db, patientId: string, policyId: string): Promise<PolicyRow> {
+    const policy = await tx.insurancePolicy.findFirst({
+      where: { id: policyId, patientId, ...LIVE },
+    });
+    if (!policy) throw notFound('insurance-policy');
+    return policy;
+  }
+
+  /** Two policies of one priority may not cover the same day, or nobody knows which to bill. */
+  private async refuseOverlap(
+    tx: Db,
+    patientId: string,
+    {
+      priority,
+      validFrom,
+      validTo,
+    }: Pick<AddInsurancePolicyRequest, 'priority' | 'validFrom' | 'validTo'>,
+    exceptId?: string,
+  ): Promise<void> {
+    const overlapping = await tx.insurancePolicy.count({
+      where: {
+        patientId,
+        priority,
+        ...LIVE,
+        ...(exceptId && { id: { not: exceptId } }),
+        ...(validTo && { validFrom: { lte: toDate(validTo) } }),
+        OR: [{ validTo: null }, { validTo: { gte: toDate(validFrom) } }],
+      },
+    });
+    if (overlapping > 0) throw conflict('overlapping-policy');
   }
 
   /** "P" and eight digits, drawn at random so that it says nothing about the group's size. */
@@ -359,8 +604,4 @@ export class PatientsService {
     }
     throw new Error('No unused record number after five draws');
   }
-}
-
-function accountOf({ actor }: TenantContext): string | null {
-  return 'accountId' in actor ? actor.accountId : null;
 }
