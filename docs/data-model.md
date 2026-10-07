@@ -50,8 +50,9 @@ erDiagram
 ```
 
 - `accounts`: `kind` (`staff`, `patient`, `operator`), `email`, `password_hash`, `status`,
-  `failed_attempts`, `locked_until`. Unique on `(clinic_group_id, lower(email))`. System admins
-  are `operator` accounts in a reserved group.
+  `failed_attempts`, `locked_until`. Unique on `(clinic_group_id, kind, lower(email))`, so one
+  person can be a patient and a member of staff with one address. System admins are
+  `operator` accounts in a reserved group.
 - `sessions`: `token_hash`, `mfa_verified_at`, `expires_at`, `revoked_at`. The raw token exists
   only in the cookie.
 - `mfa_factors`: one row per account, with `code_hash`, `code_expires_at` and `attempts_left`.
@@ -64,7 +65,8 @@ erDiagram
   the row.
 - `staff_members`: names and `status`. When someone leaves, their roles end, the status
   becomes `left` and the account becomes `disabled`, in one transaction. An invited person has
-  an account with the status `invited` and no password.
+  an account with the status `invited` and no password, and gets a link by email to choose
+  one. Identity makes and closes the account. Clinics never touches `accounts`.
 - `clinics`: `name`, `time_zone`, `status`.
 - `service_clients`: `key_hash`, `scopes`, `revoked_at`.
 
