@@ -49,11 +49,20 @@ export class ClinicsService {
     try {
       return await recordingRefusals(ctx, this.db, this.audit, () =>
         this.db.transaction(ctx, async (tx) => {
-          if (!(await tx.clinic.findUnique({ where: { id }, select: { id: true } }))) {
-            throw notFound('clinic');
-          }
+          const current = await tx.clinic.findUnique({
+            where: { id },
+            select: { timeZone: true },
+          });
+          if (!current) throw notFound('clinic');
           if (!reaches(reachOf(ctx, 'clinic:update'), id)) {
             throw new Refused({ ...about, clinicId: id });
+          }
+          // Dates at a clinic are read in its zone. Moving it west makes today yesterday again,
+          // and a role that ended yesterday would count once more. So this is not for the
+          // people whose roles are held there.
+          const moves = changes.timeZone !== undefined && changes.timeZone !== current.timeZone;
+          if (moves && !reachOf(ctx, 'clinic.time-zone:update').group) {
+            throw new Refused({ ...about, action: 'clinic.time-zone:update', clinicId: id });
           }
           const { count } = await tx.clinic.updateMany({
             where: { id, version },

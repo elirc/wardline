@@ -108,6 +108,7 @@ export const POLICY = {
 
   'clinic:read': rule(G, G, G, G, G, G, G),
   'clinic:update': rule(_, _, _, _, C, G, _),
+  'clinic.time-zone:update': rule(_, _, _, _, _, G, _),
   'staff:read': rule(C, C, C, C, C, G, _),
   'staff:manage': rule(_, _, _, _, C, G, _),
   'service-client:manage': rule(_, _, _, _, _, G, _),

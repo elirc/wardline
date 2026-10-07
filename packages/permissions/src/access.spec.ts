@@ -52,6 +52,7 @@ describe('access', () => {
       'audit-event:search',
       'clinic:read',
       'clinic:update',
+      'clinic.time-zone:update',
       'staff:read',
       'staff:manage',
       'service-client:manage',

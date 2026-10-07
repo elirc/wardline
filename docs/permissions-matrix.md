@@ -144,6 +144,7 @@ their names in `withheld`.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `clinic:read` | group | group | group | group | group | group | group | no |
 | `clinic:update` | - | - | - | - | clinic | group | - | no |
+| `clinic.time-zone:update` | - | - | - | - | - | group | - | no |
 | `staff:read` | clinic | clinic | clinic | clinic | clinic | group | - | no |
 | `staff:manage` | - | - | - | - | clinic | group | - | no |
 | `service-client:manage` | - | - | - | - | - | group | - | no |
@@ -151,12 +152,19 @@ their names in `withheld`.
 | `report.operations:read` | - | - | - | - | clinic | - | - | no |
 | `report.claims-ageing:read` | - | - | - | clinic | clinic | - | - | no |
 
+- `clinic:update` covers a clinic's name, phone and address. Its time zone needs
+  `clinic.time-zone:update` as well: every date at the clinic is read in that zone, the last
+  day of a role included.
 - Nobody can change their own roles or end their own work, whatever roles they hold.
 - A clinic admin gives and takes away roles only at clinics they run. There they may give any
   of the five clinic roles, clinic admin included. A request that also names another clinic is
   refused as a whole.
 - Ending someone's work ends all their roles, so it needs `staff:manage` at every clinic where
-  the person holds one. Only a system admin can do it to someone who holds no role.
+  the person holds one. Only a system admin can do it to someone who holds no role, or who
+  has already left.
+- What a person may manage is read again inside the change, after the changes that were
+  ahead of it. A clinic admin therefore cannot take away a clinic's last admin: they are one
+  themselves, and cannot change their own roles. A system admin can, and can name a new one.
 - `staff:read` shows a colleague's roles only at clinics the reader works at. The address a
   person signs in with is shown only to those who hold `staff:manage` over them.
 - Operations reports are clinic utilisation and no-show rates. Reports contain counts and

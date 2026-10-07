@@ -103,7 +103,7 @@ describe('clinics', () => {
     });
 
     it('answers with the clinic as it now is', async () => {
-      const { body } = await change('northAdmin', 'north', {
+      const { body } = await change('operator', 'north', {
         version: 1,
         name: ' North Side ',
         timeZone: 'America/New_York',
@@ -129,6 +129,62 @@ describe('clinics', () => {
         { ...about, outcome: 'allowed', actorAccountId: w.northAdmin.account.id },
         { ...about, outcome: 'denied', actorAccountId: w.southAdmin.account.id, actorRoles: [] },
       ]);
+    });
+
+    it.each<[Caller, number]>([
+      ['northAdmin', 403],
+      ['bothAdmin', 403],
+      ['operator', 200],
+    ])('%s moving a clinic to another time zone gets %i', async (who, status) => {
+      await change(who, 'north', { version: 1, timeZone: 'America/Denver' }).expect(status);
+      expect((await stored('north')).timeZone).toBe(
+        status === 200 ? 'America/Denver' : 'America/Chicago',
+      );
+    });
+
+    it('does not bring back a role that ended today, by moving the clinic west', async () => {
+      // Dana is an admin and a physician at South, in Auckland. Her physician role is taken
+      // away, so its last day was yesterday there. In Chicago it is usually still yesterday.
+      const dana = await w.person(w.ours, [
+        { clinic: w.south, role: 'clinic_admin' },
+        { clinic: w.south, role: 'physician' },
+      ]);
+      const south = `/api/v1/clinics/${w.south.id}`;
+      await t
+        .http()
+        .put(`/api/v1/staff/${dana.id}/assignments`)
+        .set(as('southAdmin'))
+        .send({ assignments: [{ clinicId: w.south.id, roles: ['clinic_admin'] }] })
+        .expect(200);
+
+      const moved = await t
+        .http()
+        .patch(south)
+        .set({ 'x-caller': dana.key })
+        .send({ version: 1, timeZone: 'America/Chicago', phone: '555-0142' })
+        .expect(403);
+      expect(moved.body.code).toBe('forbidden');
+      expect(await stored('south')).toMatchObject({
+        timeZone: 'Pacific/Auckland',
+        phone: null,
+        version: 1,
+      });
+      const denied = await t.prisma.auditEvent.findMany({ where: { outcome: 'denied' } });
+      expect(denied).toMatchObject([
+        {
+          action: 'clinic.time-zone:update',
+          clinicId: w.south.id,
+          actorAccountId: dana.account.id,
+        },
+      ]);
+
+      // Naming the zone the clinic already has changes nothing about dates, and is allowed.
+      await t
+        .http()
+        .patch(south)
+        .set({ 'x-caller': dana.key })
+        .send({ version: 1, timeZone: 'Pacific/Auckland', phone: '555-0142' })
+        .expect(200);
     });
 
     it('refuses a change that was based on an older version', async () => {
