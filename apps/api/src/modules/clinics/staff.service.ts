@@ -7,7 +7,7 @@ import type {
   StaffMember,
 } from '@wardline/contracts';
 import type { Db, Prisma } from '@wardline/db';
-import { STAFF_ROLES } from '@wardline/permissions';
+import { grantFor, STAFF_ROLES, type ClinicRole, type Grant } from '@wardline/permissions';
 import { addDays, localDateAt, type LocalDate } from '@wardline/time';
 import { AuditService } from '../../platform/audit';
 import type { TenantContext } from '../../platform/context';
@@ -18,10 +18,7 @@ import { conflict, forbidden, notFound, unprocessable } from '../../platform/pro
 import { IdentityService } from '../identity';
 import { isUniqueViolation, reaches, reachOf, recordingRefusals, Refused } from './refusal';
 
-const withRoles = {
-  account: { select: { email: true } },
-  assignments: true,
-} satisfies Prisma.StaffMemberInclude;
+const withRoles = { assignments: true } satisfies Prisma.StaffMemberInclude;
 type StaffRow = Prisma.StaffMemberGetPayload<{ include: typeof withRoles }>;
 type AssignmentRow = StaffRow['assignments'][number];
 
@@ -93,16 +90,15 @@ export class StaffService {
       orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
       take: query.limit + 1,
     });
-    return toPage(
-      rows.map((row) => this.view(ctx, row, clinics)),
-      query.limit,
-      (member) => [member.displayName, member.id],
-    );
+    return toPage(await this.present(ctx, db, rows, clinics), query.limit, (member) => [
+      member.displayName,
+      member.id,
+    ]);
   }
 
   /**
-   * Creates a person with roles at clinics the caller runs. Their account cannot sign in until
-   * a password is set for it.
+   * Creates a person with roles at clinics the caller runs. Identity opens their account and
+   * emails them a link for choosing a password.
    */
   async invite(ctx: TenantContext, input: StaffInvite): Promise<StaffMember> {
     const { clinicGroupId } = ctx;
@@ -111,23 +107,17 @@ export class StaffService {
         this.db.transaction(ctx, async (tx) => {
           const clinics = await this.clinicsOf(tx);
           const clinicIds = input.assignments.map(({ clinicId }) => clinicId);
-          this.requireClinics(ctx, clinics, clinicIds);
+          const manage = await this.reachNow(ctx, tx, clinics);
+          this.requireClinics(clinics, manage, clinicIds);
           if (clinicIds.some((id) => clinics.get(id)?.status !== 'active')) {
             throw unprocessable('clinic-closed');
           }
-          const taken = await tx.account.findFirst({
-            where: { email: input.email },
-            select: { id: true },
-          });
-          if (taken) throw conflict('email-taken');
-
-          const account = await tx.account.create({
-            data: { clinicGroupId, kind: 'staff', status: 'invited', email: input.email },
-          });
+          const accountId = await this.identity.openStaffAccount(ctx, tx, input.email);
+          if (!accountId) throw conflict('email-taken');
           const member = await tx.staffMember.create({
             data: {
               clinicGroupId,
-              accountId: account.id,
+              accountId,
               givenName: input.givenName,
               familyName: input.familyName,
               displayName: input.displayName ?? `${input.givenName} ${input.familyName}`,
@@ -145,7 +135,8 @@ export class StaffService {
             ),
           });
           await this.rolesChanged(ctx, tx, member.id, clinicIds);
-          return this.view(ctx, await this.load(tx, member.id), clinics);
+          await this.identity.sendPasswordLink(ctx, tx, accountId);
+          return this.presentOne(ctx, tx, await this.load(tx, member.id), clinics);
         }),
       );
     } catch (error) {
@@ -168,10 +159,11 @@ export class StaffService {
     return recordingRefusals(ctx, this.db, this.audit, () =>
       this.db.transaction(ctx, async (tx) => {
         const clinics = await this.clinicsOf(tx);
-        const member = await this.lock(tx, staffMemberId);
+        const member = await this.lock(ctx, tx, staffMemberId);
         this.refuseSelf(ctx, member.id);
         const named = input.assignments.map(({ clinicId }) => clinicId);
-        this.requireClinics(ctx, clinics, named, member.id);
+        const manage = await this.reachNow(ctx, tx, clinics, true);
+        this.requireClinics(clinics, manage, named, member.id);
         if (member.status === 'left') throw conflict('staff-left');
 
         const changed: string[] = [];
@@ -206,7 +198,7 @@ export class StaffService {
           if (ending.length + granting.length > 0) changed.push(clinicId);
         }
         await this.rolesChanged(ctx, tx, member.id, changed);
-        return this.view(ctx, await this.load(tx, member.id), clinics);
+        return this.presentOne(ctx, tx, await this.load(tx, member.id), clinics);
       }),
     );
   }
@@ -219,16 +211,20 @@ export class StaffService {
     await recordingRefusals(ctx, this.db, this.audit, () =>
       this.db.transaction(ctx, async (tx) => {
         const clinics = await this.clinicsOf(tx);
-        const member = await this.lock(tx, staffMemberId);
+        const member = await this.lock(ctx, tx, staffMemberId);
         this.refuseSelf(ctx, member.id);
-        // Asking twice is not an error. The second request finds nothing left to do.
-        if (member.status === 'left') return;
+        const reach = await this.reachNow(ctx, tx, clinics, true);
+        if (member.status === 'left') {
+          // Asking twice is not an error for someone who could have done it the first time.
+          // Someone who has left holds no role, so the rest are refused like below.
+          if (reach.group) return;
+          throw new Refused(managing(member.id));
+        }
 
         const open = member.assignments.filter((row) => {
           const clinic = clinics.get(row.clinicId);
           return clinic && isOpen(row, clinic);
         });
-        const reach = reachOf(ctx, 'staff:manage');
         if (!reach.group) {
           const elsewhere = open.find((row) => !reaches(reach, row.clinicId));
           if (elsewhere) {
@@ -248,24 +244,52 @@ export class StaffService {
           });
         }
         await tx.staffMember.update({ where: { id: member.id }, data: { status: 'left' } });
-        await tx.account.update({ where: { id: member.accountId }, data: { status: 'disabled' } });
-        await this.identity.endSessions(ctx, tx, member.accountId);
+        await this.identity.closeAccount(ctx, tx, member.accountId);
         await this.audit.record(ctx, tx, managing(member.id));
       }),
     );
   }
 
   /**
-   * Takes the person's row for the rest of the transaction. Changes to one person's roles then
-   * wait for each other, so what is checked here is still true when the change is saved.
+   * Takes the rows of the person being changed and of the caller for the rest of the
+   * transaction, always in the order of their IDs, so two admins who change each other wait
+   * instead of blocking each other for good. Changes that involve one person then run one
+   * after the other, and what is checked here is still true when the change is saved.
    */
-  private async lock(tx: Db, id: string): Promise<StaffRow> {
-    const { count } = await tx.staffMember.updateMany({
-      where: { id },
-      data: { updatedAt: new Date() },
-    });
-    if (count === 0) throw notFound(STAFF);
-    return this.load(tx, id);
+  private async lock(ctx: TenantContext, tx: Db, id: string): Promise<StaffRow> {
+    const callerId = ctx.actor.kind === 'staff' ? ctx.actor.staffMemberId : id;
+    for (const each of [...new Set([id, callerId])].sort()) await this.take(tx, each);
+    const member = await tx.staffMember.findUnique({ where: { id }, include: withRoles });
+    if (!member) throw notFound(STAFF);
+    return member;
+  }
+
+  private async take(tx: Db, id: string) {
+    await tx.staffMember.updateMany({ where: { id }, data: { updatedAt: new Date() } });
+  }
+
+  /**
+   * Where the caller manages staff now, read from the database inside the transaction. The
+   * roles in `ctx` were read before it began, and another admin may have ended them since.
+   * Pass `taken` when `lock` has already taken the caller's row.
+   */
+  private async reachNow(
+    ctx: TenantContext,
+    tx: Db,
+    clinics: Clinics,
+    taken = false,
+  ): Promise<Grant> {
+    if (ctx.actor.kind !== 'staff') return reachOf(ctx, 'staff:manage');
+    const id = ctx.actor.staffMemberId;
+    if (!taken) await this.take(tx, id);
+    const caller = await tx.staffMember.findUnique({ where: { id }, include: withRoles });
+    const clinicRoles: ClinicRole[] =
+      caller?.status === 'active'
+        ? caller.assignments
+            .filter((row) => inForce(row, clinics.get(row.clinicId)))
+            .map(({ clinicId, role }) => ({ clinicId, role }))
+        : [];
+    return grantFor({ kind: 'staff', clinicRoles }, 'staff:manage');
   }
 
   private load(tx: Db, id: string): Promise<StaffRow> {
@@ -288,14 +312,13 @@ export class StaffService {
 
   /** Every clinic must exist in the group, and be one where the caller manages staff. */
   private requireClinics(
-    ctx: TenantContext,
     clinics: Clinics,
+    reach: Grant,
     clinicIds: readonly string[],
     staffMemberId?: string,
   ) {
     // A clinic in another group looks the same as one that does not exist.
     if (clinicIds.some((id) => !clinics.has(id))) throw notFound('clinic');
-    const reach = reachOf(ctx, 'staff:manage');
     const clinicId = clinicIds.find((id) => !reaches(reach, id));
     if (clinicId) throw new Refused(managing(staffMemberId, clinicId));
   }
@@ -324,42 +347,77 @@ export class StaffService {
     }
   }
 
-  /** The person as this caller may see them: roles at clinics in reach, and nothing else. */
-  private view(ctx: TenantContext, row: StaffRow, clinics: Clinics): StaffMember {
+  /** People as this caller may see them: roles at clinics in reach, and nothing else. */
+  private async present(
+    ctx: TenantContext,
+    db: Db,
+    rows: readonly StaffRow[],
+    clinics: Clinics,
+  ): Promise<StaffMember[]> {
     const read = reachOf(ctx, 'staff:read');
     const manage = reachOf(ctx, 'staff:manage');
-    const assignments = row.assignments
-      .filter((held) => {
-        const clinic = clinics.get(held.clinicId);
-        return clinic && isOpen(held, clinic) && reaches(read, held.clinicId);
-      })
-      .sort(
-        (a, b) =>
-          a.clinicId.localeCompare(b.clinicId) ||
-          STAFF_ROLES.indexOf(a.role) - STAFF_ROLES.indexOf(b.role),
-      );
-    // The address is what the person signs in with, so only those who manage them see it.
-    const manages = manage.group || assignments.some((held) => reaches(manage, held.clinicId));
-    return {
-      id: row.id,
-      givenName: row.givenName,
-      familyName: row.familyName,
-      displayName: row.displayName,
-      status: row.status,
-      ...(manages && { email: row.account.email }),
-      assignments: assignments.map(({ clinicId, role, startsOn, endsOn }) => ({
-        clinicId,
-        role,
-        startsOn: fromColumn(startsOn),
-        endsOn: endsOn && fromColumn(endsOn),
-      })),
-    };
+    const seen = rows.map((row) => {
+      const assignments = row.assignments
+        .filter((held) => {
+          const clinic = clinics.get(held.clinicId);
+          return clinic && isOpen(held, clinic) && reaches(read, held.clinicId);
+        })
+        .sort(
+          (a, b) =>
+            a.clinicId.localeCompare(b.clinicId) ||
+            STAFF_ROLES.indexOf(a.role) - STAFF_ROLES.indexOf(b.role),
+        );
+      // The address is what the person signs in with, so only those who manage them see it.
+      const managed = manage.group || assignments.some((held) => reaches(manage, held.clinicId));
+      return { row, assignments, managed };
+    });
+    const emails = await this.identity.emailsOf(
+      ctx,
+      db,
+      seen.filter(({ managed }) => managed).map(({ row }) => row.accountId),
+    );
+    return seen.map(({ row, assignments }) => {
+      const email = emails.get(row.accountId);
+      return {
+        id: row.id,
+        givenName: row.givenName,
+        familyName: row.familyName,
+        displayName: row.displayName,
+        status: row.status,
+        ...(email !== undefined && { email }),
+        assignments: assignments.map(({ clinicId, role, startsOn, endsOn }) => ({
+          clinicId,
+          role,
+          startsOn: fromColumn(startsOn),
+          endsOn: endsOn && fromColumn(endsOn),
+        })),
+      };
+    });
+  }
+
+  private async presentOne(
+    ctx: TenantContext,
+    db: Db,
+    row: StaffRow,
+    clinics: Clinics,
+  ): Promise<StaffMember> {
+    const [member] = await this.present(ctx, db, [row], clinics);
+    return member!;
   }
 }
 
 /** A role that has not ended. It may have a last day in the future, or not have begun. */
 function isOpen(row: Pick<AssignmentRow, 'endsOn'>, clinic: ClinicFacts): boolean {
   return row.endsOn === null || fromColumn(row.endsOn) >= clinic.today;
+}
+
+/**
+ * A role that counts today: begun, not ended, at a clinic that is open. Sign-in applies the
+ * same test when it reads a person's roles.
+ */
+function inForce(row: AssignmentRow, clinic: ClinicFacts | undefined): boolean {
+  if (!clinic || clinic.status !== 'active') return false;
+  return fromColumn(row.startsOn) <= clinic.today && isOpen(row, clinic);
 }
 
 /** The same test as `isOpen`, as a filter for the database. */
