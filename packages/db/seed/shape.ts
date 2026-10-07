@@ -1,0 +1,107 @@
+import type { StaffRole } from '../src';
+
+export interface ClinicShape {
+  name: string;
+  /** IANA name. */
+  timeZone: string;
+  city: string;
+  region: string;
+  postalCode: string;
+  areaCode: string;
+}
+
+export interface StaffShape {
+  /** The part of the address before the @. */
+  login: string;
+  /** `clinic` is a position in the group's list of clinics. */
+  roles: readonly { clinic: number; role: StaffRole }[];
+}
+
+export interface GroupShape {
+  slug: string;
+  name: string;
+  clinics: readonly ClinicShape[];
+  staff: readonly StaffShape[];
+  /** System admins. Only Wardline's own group has any. */
+  operators?: readonly string[];
+}
+
+/** How much to build. The seed turns this into rows, and invents the people. */
+export interface Shape {
+  /** Changing it changes every generated name and ID. */
+  seed: string;
+  /** Everyone signs in with this. */
+  password: string;
+  groups: readonly GroupShape[];
+}
+
+const everyRoleAt = (clinic: number): StaffShape[] =>
+  (['physician', 'nurse', 'front_desk', 'billing', 'clinic_admin'] as const).map((role) => ({
+    login: role.replace('_', '-'),
+    roles: [{ clinic, role }],
+  }));
+
+/** What `docker compose up`, the README's sign-in table and the end-to-end tests rely on. */
+export const SMALL: Shape = {
+  seed: 'wardline-small-1',
+  password: 'wardline-demo',
+  groups: [
+    {
+      slug: 'north-shore',
+      name: 'North Shore Health',
+      clinics: [
+        {
+          name: 'Lakeview Clinic',
+          timeZone: 'America/Chicago',
+          city: 'Chicago',
+          region: 'IL',
+          postalCode: '60601',
+          areaCode: '312',
+        },
+        {
+          name: 'Harbor Point Clinic',
+          timeZone: 'America/New_York',
+          city: 'Boston',
+          region: 'MA',
+          postalCode: '02108',
+          areaCode: '617',
+        },
+      ],
+      staff: [
+        ...everyRoleAt(0),
+        // Without these, nobody could register or treat a patient at the second clinic.
+        { login: 'front-desk.harbor', roles: [{ clinic: 1, role: 'front_desk' }] },
+        {
+          login: 'physician.harbor',
+          roles: [
+            { clinic: 1, role: 'physician' },
+            { clinic: 1, role: 'clinic_admin' },
+          ],
+        },
+      ],
+    },
+    {
+      slug: 'cedar-valley',
+      name: 'Cedar Valley Clinics',
+      clinics: [
+        {
+          name: 'Cedar Valley Family Practice',
+          timeZone: 'America/Denver',
+          city: 'Denver',
+          region: 'CO',
+          postalCode: '80202',
+          areaCode: '303',
+        },
+      ],
+      staff: everyRoleAt(0),
+    },
+    {
+      // Sign-in looks for operators in the group with this slug.
+      slug: 'wardline-operations',
+      name: 'Wardline operations',
+      clinics: [],
+      staff: [],
+      operators: ['system-admin'],
+    },
+  ],
+};
