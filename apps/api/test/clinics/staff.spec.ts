@@ -218,9 +218,17 @@ describe('staff', () => {
           { clinicId: w.north.id, role: 'front_desk', ...starts },
         ],
       });
-      expect(await invited()).toMatchObject([
-        { kind: 'staff', status: 'invited', passwordHash: null, clinicGroupId: w.ours.id },
-      ]);
+      const [account] = await invited();
+      expect(account).toMatchObject({
+        kind: 'staff',
+        status: 'invited',
+        passwordHash: null,
+        clinicGroupId: w.ours.id,
+      });
+      const links = await t.prisma.outboxEvent.findMany({
+        where: { type: 'account.password-reset-requested' },
+      });
+      expect(links).toMatchObject([{ payload: { accountId: account!.id, invitation: true } }]);
       expect(await events()).toMatchObject([
         { clinicGroupId: w.ours.id, payload: { staffMemberId: body.id, clinicId: w.north.id } },
       ]);
@@ -256,6 +264,33 @@ describe('staff', () => {
       expect(await invited()).toHaveLength(2);
     });
 
+    it('does not say whether a patient has the address', async () => {
+      const OTHER = 'second.person@example.com';
+      await t.prisma.account.createMany({
+        data: [EMAIL, OTHER].map((email) => ({
+          clinicGroupId: w.ours.id,
+          kind: 'patient' as const,
+          status: 'active' as const,
+          email,
+        })),
+      });
+      const north = [{ clinicId: w.north.id, roles: ['nurse'] }];
+      const first = await invite('northAdmin', north).expect(201);
+      expect(first.body.email).toBe(EMAIL);
+      await t
+        .http()
+        .post('/api/v1/staff')
+        .set(as('operator'))
+        .send({ email: OTHER, givenName: 'Second', familyName: 'Person', assignments: north })
+        .expect(201);
+      const kinds = (await invited()).map((account) => account.kind).sort();
+      expect(kinds).toEqual(['patient', 'staff']);
+
+      // Only another staff account stands in the way.
+      const again = await invite('operator', north).expect(409);
+      expect(again.body.code).toBe('email-taken');
+    });
+
     it('creates one person when two admins invite the same address at once', async () => {
       const north = [{ clinicId: w.north.id, roles: ['nurse'] }];
       const answers = await Promise.all([invite('northAdmin', north), invite('bothAdmin', north)]);
@@ -272,8 +307,10 @@ describe('staff', () => {
       ]).expect(400);
       await invite('northAdmin', [{ clinicId: w.north.id, roles: ['system_admin'] }]).expect(400);
 
+      // A role at a closed clinic counts for nothing, so only a system admin gets this far.
       await t.prisma.clinic.update({ where: { id: w.north.id }, data: { status: 'closed' } });
-      const closed = await invite('northAdmin', [{ clinicId: w.north.id, roles: ['nurse'] }]);
+      await invite('northAdmin', [{ clinicId: w.north.id, roles: ['nurse'] }]).expect(403);
+      const closed = await invite('operator', [{ clinicId: w.north.id, roles: ['nurse'] }]);
       expect(closed.status).toBe(422);
       expect(closed.body.code).toBe('clinic-closed');
       expect(await invited()).toEqual([]);
@@ -352,6 +389,46 @@ describe('staff', () => {
       expect(await rolesOf(w.bothAdmin.id)).toEqual(['north:nurse', 'south:clinic_admin']);
       await set('northAdmin', w.bothAdmin.id, { south: [] }).expect(403);
       expect(await rolesOf(w.bothAdmin.id)).toEqual(['north:nurse', 'south:clinic_admin']);
+    });
+
+    it('goes by the roles an admin holds now, not by those they signed in with', async () => {
+      // The caller in this test still claims to be an admin at North, as a request would that
+      // was authenticated a moment before the role was taken away.
+      await set('operator', w.northAdmin.id, { north: ['nurse'] }).expect(200);
+      await set('northAdmin', w.southNurse.id, { north: ['billing'] }).expect(403);
+      expect(await rolesOf(w.southNurse.id)).toEqual(['south:nurse']);
+
+      const invite = await t
+        .http()
+        .post('/api/v1/staff')
+        .set(as('northAdmin'))
+        .send({
+          email: 'late@example.com',
+          givenName: 'Late',
+          familyName: 'Invite',
+          assignments: [{ clinicId: w.north.id, roles: ['nurse'] }],
+        });
+      expect(invite.status).toBe(403);
+      expect(await t.prisma.account.count({ where: { email: 'late@example.com' } })).toBe(0);
+      await t.http().post(`/api/v1/staff/${w.nurse.id}/leave`).set(as('northAdmin')).expect(403);
+      expect(await rolesOf(w.nurse.id)).toEqual(['north:nurse']);
+    });
+
+    it('keeps one admin when two admins of a clinic remove each other at once', async () => {
+      const admin = () => w.person(w.ours, [{ clinic: w.north, role: 'clinic_admin' }]);
+      const remove = (by: { key: string }, id: string) =>
+        t
+          .http()
+          .put(`/api/v1/staff/${id}/assignments`)
+          .set({ 'x-caller': by.key })
+          .send({ assignments: [{ clinicId: w.north.id, roles: [] }] });
+      for (let round = 0; round < 6; round += 1) {
+        const [a, b] = [await admin(), await admin()];
+        const answers = await Promise.all([remove(a, b.id), remove(b, a.id)]);
+        expect(answers.map((answer) => answer.status).sort()).toEqual([200, 403]);
+        const left = [...(await rolesOf(a.id)), ...(await rolesOf(b.id))];
+        expect(left).toEqual(['north:clinic_admin']);
+      }
     });
 
     it('replaces the roles at the clinics named, and leaves the others alone', async () => {
@@ -434,10 +511,11 @@ describe('staff', () => {
 
     it('takes roles away at a closed clinic, and gives none there', async () => {
       await t.prisma.clinic.update({ where: { id: w.south.id }, data: { status: 'closed' } });
-      const answer = await set('southAdmin', w.southNurse.id, { south: ['nurse', 'billing'] });
+      const answer = await set('operator', w.southNurse.id, { south: ['nurse', 'billing'] });
       expect(answer.status).toBe(422);
       expect(answer.body.code).toBe('clinic-closed');
-      await set('southAdmin', w.southNurse.id, { south: [] }).expect(200);
+      await set('southAdmin', w.southNurse.id, { south: [] }).expect(403);
+      await set('operator', w.southNurse.id, { south: [] }).expect(200);
       expect(await rolesOf(w.southNurse.id)).toEqual([]);
     });
 
@@ -573,12 +651,18 @@ describe('staff', () => {
       expect(await rolesOf(w.nurse.id)).toEqual([]);
     });
 
-    it('can be asked twice, and does its work once', async () => {
-      await leave('northAdmin', w.nurse.id).expect(204);
-      await leave('northAdmin', w.nurse.id).expect(204);
+    it('can be asked twice by a system admin, and does its work once', async () => {
+      await leave('operator', w.nurse.id).expect(204);
       await leave('operator', w.nurse.id).expect(204);
       expect(await events()).toHaveLength(1);
       expect(await audited('allowed')).toHaveLength(1);
+
+      // Someone who has left holds no role, so a clinic admin is refused, and it is recorded.
+      const answer = await leave('northAdmin', w.nurse.id).expect(403);
+      expect(answer.body.code).toBe('forbidden');
+      expect(await audited('denied')).toMatchObject([
+        { action: 'staff:manage', resourceId: w.nurse.id, actorAccountId: w.northAdmin.account.id },
+      ]);
     });
 
     it.each<Admin>(['northAdmin', 'bothAdmin'])('refuses %s ending their own work', async (who) => {
@@ -610,6 +694,22 @@ describe('staff', () => {
       });
       expect(await t.prisma.session.count({ where: { revokedAt: null } })).toBe(1);
       expect(await rolesOf(w.farAdmin.id)).toEqual(['far:clinic_admin']);
+    });
+
+    it('ends the work of one admin when two admins end each other at once', async () => {
+      for (let round = 0; round < 6; round += 1) {
+        const a = await w.person(w.ours, [{ clinic: w.north, role: 'clinic_admin' }]);
+        const b = await w.person(w.ours, [{ clinic: w.north, role: 'clinic_admin' }]);
+        const answers = await Promise.all([
+          t.http().post(`/api/v1/staff/${b.id}/leave`).set({ 'x-caller': a.key }),
+          t.http().post(`/api/v1/staff/${a.id}/leave`).set({ 'x-caller': b.key }),
+        ]);
+        expect(answers.map((answer) => answer.status).sort()).toEqual([204, 403]);
+        const statuses = [(await member(a.id)).status, (await member(b.id)).status].sort();
+        expect(statuses).toEqual(['active', 'left']);
+        const still = [...(await rolesOf(a.id)), ...(await rolesOf(b.id))];
+        expect(still).toEqual(['north:clinic_admin']);
+      }
     });
 
     it('never leaves a role open when a grant and a leave arrive together', async () => {
