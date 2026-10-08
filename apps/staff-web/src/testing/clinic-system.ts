@@ -11,8 +11,12 @@ type Answer = [status: number, body?: unknown];
 export const CODE = '246810';
 
 const NORTHSIDE = { id: 'g-1', slug: 'northside', name: 'Northside Health' };
-const HARBOUR = { id: 'c-1', name: 'Harbour Street', timeZone: 'America/Halifax', roles: [] };
-const MILL = { id: 'c-2', name: 'Mill Road', timeZone: 'America/Toronto', roles: [] };
+// Real-looking IDs, because the forms check them against the contract before sending.
+export const HARBOUR_ID = '11111111-1111-4111-8111-111111111111';
+export const MILL_ID = '22222222-2222-4222-8222-222222222222';
+
+const HARBOUR = { id: HARBOUR_ID, name: 'Harbour Street', timeZone: 'America/Halifax', roles: [] };
+const MILL = { id: MILL_ID, name: 'Mill Road', timeZone: 'America/Toronto', roles: [] };
 
 export const dana: Person = {
   email: 'dana.okafor@example.com',
