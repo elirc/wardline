@@ -31,6 +31,8 @@ model AuditEvent {
   breakGlassGrantId String?      @map("break_glass_grant_id") @db.Uuid
   outcome           AuditOutcome @default(allowed)
   requestId         String?      @map("request_id")
+  /// What changed, as a flat object of codes and IDs. Never free text or patient data.
+  detail            Json?
 
   @@id([id, occurredAt])
   @@index([clinicGroupId, patientId, occurredAt(sort: Desc)])
