@@ -1,14 +1,23 @@
 import type { Me, PatientRecord, PatientRecordChange, PatientSummary } from '@wardline/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { clinicSystem, dana, refuse, sam, type Person, type Route } from '../testing/clinic-system';
+import {
+  clinicSystem,
+  dana,
+  HARBOUR_ID,
+  MILL_ID,
+  refuse,
+  sam,
+  type Person,
+  type Route,
+} from '../testing/clinic-system';
 import { open } from '../testing/open';
 
 const ANA: PatientRecord = {
   id: 'p-1',
   status: 'active',
   version: 3,
-  clinics: [{ id: 'c-1', name: 'Harbour Street' }],
+  clinics: [{ id: HARBOUR_ID, name: 'Harbour Street' }],
   identity: {
     recordNumber: 'WL-000123',
     givenName: 'Ana',
@@ -157,14 +166,14 @@ describe('registering a patient', () => {
     const { system } = start('/patients', { [REGISTER]: () => BEN });
     await userEvent.click(await screen.findByRole('link', { name: 'Register a patient' }));
     await fillIn();
-    await userEvent.selectOptions(screen.getByLabelText('Clinic'), 'Mill Road');
+    await userEvent.selectOptions(screen.getByLabelText('Clinic to register at'), 'Mill Road');
     await userEvent.click(screen.getByRole('button', { name: 'Register' }));
 
     expect(await screen.findByRole('heading', { name: 'Ben Synthetic', level: 1 })).toBeVisible();
     expect(screen.getByRole('status')).toHaveTextContent('The patient is registered.');
     expect(system.sentTo(REGISTER)).toEqual([
       {
-        clinicId: 'c-2',
+        clinicId: MILL_ID,
         givenName: 'Ben',
         familyName: 'Synthetic',
         dateOfBirth: '1984-03-09',

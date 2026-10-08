@@ -5,7 +5,7 @@ import type { Me } from '@wardline/contracts';
 import { api, Button, ErrorNotice, Loading, PageHeader } from '@wardline/ui';
 import { useClinic } from './identity/clinic';
 import type { NavItem } from './navigation';
-import { clinicSystem, dana, sam } from './testing/clinic-system';
+import { clinicSystem, dana, MILL_ID, sam } from './testing/clinic-system';
 import { open, signIn } from './testing/open';
 
 // The cache of whoever saw the chart last.
@@ -298,7 +298,7 @@ describe('the clinic picker', () => {
   });
 
   it('does not use another person’s choice', async () => {
-    localStorage.setItem(`wardline.clinic.${sam.me.accountId}`, 'c-2');
+    localStorage.setItem(`wardline.clinic.${sam.me.accountId}`, MILL_ID);
     const system = withCharts();
     system.signedIn(dana);
     open('/charts/p-1', SCREENS);

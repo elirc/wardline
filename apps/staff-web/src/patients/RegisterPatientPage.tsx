@@ -72,8 +72,7 @@ export function RegisterPatientPage() {
       <Form className="wl-form" onSubmit={() => send()} error={problems ?? failure}>
         {failure && !refused && !register.isPending && <ErrorNotice error={failure} />}
         <SelectField
-          label="Clinic"
-          hint="Where the patient is being registered."
+          label="Clinic to register at"
           value={values.clinicId}
           error={(problems ?? refused)?.clinicId}
           onChange={(event) => setValues({ ...values, clinicId: event.target.value })}
