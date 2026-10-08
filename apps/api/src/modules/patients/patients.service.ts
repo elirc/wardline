@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   id as uuid,
+  localDate,
   type AddInsurancePolicyRequest,
   type InsurancePolicy,
   type Page,
@@ -14,6 +15,7 @@ import {
   type PatientIdentity,
   type PatientInsurance,
   type PatientRecord,
+  type PatientRecordEntity,
   type PatientSearchRequest,
   type PatientSummary,
   type Payer,
@@ -84,13 +86,13 @@ const policyFields = (row: PolicyRow) => ({
   validTo: row.validTo && toLocalDate(row.validTo),
 });
 
-function policyOf(row: PolicyRow & { payer: { id: string; name: string } }): InsurancePolicy {
+function policyOf(row: PolicyRow & { payer: InsurancePolicy['payer'] }): InsurancePolicy {
   const { payerId: _, ...fields } = policyFields(row);
   return { id: row.id, payer: row.payer, ...fields };
 }
 
 /** A policy as the routes return it. The payer's name stays, also after the payer is removed. */
-const WITH_PAYER = { payer: { select: { id: true, name: true } } } as const;
+const WITH_PAYER = { payer: { select: { id: true, code: true, name: true } } } as const;
 const LIVE = { deletedAt: null } as const;
 
 const CONTACT = { entityType: 'patient-contact' } as const;
@@ -421,6 +423,10 @@ export class PatientsService {
    * one, else the secondary. Removed policies never count, and ended ones count for the days
    * they covered. For Billing, which asks about the day of a visit. Audited as a read of the
    * insurance group.
+   *
+   * `date` is the local date of the visit at its clinic, as `YYYY-MM-DD`. The caller works it
+   * out from the visit's time and the clinic's time zone: late in the evening the date in UTC
+   * is already the next day, and on the last day of a policy that would be the wrong answer.
    */
   async insuranceOn(
     ctx: TenantContext,
@@ -428,6 +434,9 @@ export class PatientsService {
     patientId: string,
     date: string,
   ): Promise<InsurancePolicy | null> {
+    // Asked by our own code, so a wrong date is a mistake there, and is named before Prisma
+    // meets a date that does not exist.
+    if (!localDate.safeParse(date).success) throw new ProblemError(400, 'invalid-date');
     const grant = await this.access.require(ctx, tx, patientId, 'patient.insurance:read');
     const day = toDate(date);
     const policy = await tx.insurancePolicy.findFirst({
@@ -437,8 +446,10 @@ export class PatientsService {
         validFrom: { lte: day },
         OR: [{ validTo: null }, { validTo: { gte: day } }],
       },
-      // The enum is declared primary first.
-      orderBy: { priority: 'asc' },
+      // The enum is declared primary first. The service lets one policy of a priority cover a
+      // day, but other code can write to the table, and then the answer must still be the same
+      // every time: the one that began last.
+      orderBy: [{ priority: 'asc' }, { validFrom: 'desc' }, { id: 'asc' }],
       include: WITH_PAYER,
     });
     await this.audit.recordAlways(ctx, tx, {
@@ -488,6 +499,17 @@ export class PatientsService {
       take: limit + 1,
     });
     const { items, nextCursor } = toPage(rows, limit, (row) => [row.id]);
+    // A history row does not say which contact it is about. Removed contacts are asked for
+    // too, because their changes stay in the history.
+    const contactIds = items.flatMap((row) => (row.fieldGroup === 'contact' ? [row.entityId] : []));
+    const contacts =
+      contactIds.length === 0
+        ? []
+        : await db.patientContact.findMany({
+            where: { id: { in: contactIds }, patientId },
+            select: { id: true, kind: true },
+          });
+    const kindOf = new Map(contacts.map((contact) => [contact.id, contact.kind]));
     await this.audit.record(ctx, db, {
       action: 'patient.history:read',
       resourceType: 'patient-record-version',
@@ -501,6 +523,9 @@ export class PatientsService {
       items: items.map((row) => ({
         id: row.id,
         fieldGroup: row.fieldGroup as PatientFieldGroup,
+        entityType: row.entityType as PatientRecordEntity,
+        entityId: row.entityId,
+        ...(kindOf.has(row.entityId) && { contactKind: kindOf.get(row.entityId) }),
         changedAt: row.createdAt.toISOString(),
         changedBy: row.changedBy,
         before: row.before as Record<string, unknown> | null,

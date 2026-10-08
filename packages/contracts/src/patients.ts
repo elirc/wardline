@@ -139,7 +139,8 @@ export type InsurancePriority = z.infer<typeof insurancePriority>;
 
 export const insurancePolicy = z.object({
   id,
-  payer: z.object({ id, name: z.string() }),
+  /** `code` is short and stable, and is what a claim names the payer by. */
+  payer: z.object({ id, code: z.string(), name: z.string() }),
   memberNumber: z.string(),
   groupNumber: z.string().nullable(),
   /** Which policy is billed first. Two of one priority never cover the same day. */
@@ -262,10 +263,19 @@ export const payersQuery = pageQuery;
 
 // GET /patients/:id/history
 
-/** One change. `before` and `after` hold only the fields that changed. */
+/** The kinds of row that make up a record, and that its history tells apart. */
+export const patientRecordEntity = z.enum(['patient', 'patient-contact', 'insurance-policy']);
+export type PatientRecordEntity = z.infer<typeof patientRecordEntity>;
+
+/** One change to one row. `before` and `after` hold only the fields that changed. */
 export const patientRecordChange = z.object({
   id,
   fieldGroup: patientFieldGroup,
+  /** The row that changed. For a policy, `entityId` is the `id` that the record shows. */
+  entityType: patientRecordEntity,
+  entityId: id,
+  /** Which contact changed. Only there for a contact, because the record shows no contact IDs. */
+  contactKind: patientContactKind.optional(),
   changedAt: instant,
   /**
    * The account that made the change. Empty when the system did. Screens look the name up in

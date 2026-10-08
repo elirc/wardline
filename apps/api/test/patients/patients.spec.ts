@@ -527,6 +527,8 @@ describe('the patient register over HTTP', () => {
           {
             id: expect.any(String),
             fieldGroup: 'identity',
+            entityType: 'patient',
+            entityId: w.lovelace.id,
             changedAt: expect.any(String),
             changedBy: accountOf(caller),
             before: { givenName: 'Ada' },
