@@ -56,12 +56,20 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
+  # The small seed: two clinic groups with their staff and patients. It adds what is missing,
+  # so it runs on every start.
+  seed:
+    <<: *app
+    command: node node_modules/tsx/dist/cli.mjs packages/db/seed/main.ts
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   api:
     <<: *app
     ports: ['127.0.0.1:3180:3180']
     volumes: ['files:/data/files']
     depends_on:
-      migrate: { condition: service_completed_successfully }
+      seed: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     healthcheck:
       test:

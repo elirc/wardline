@@ -97,6 +97,18 @@ jobs:
             sleep 1
           done
           echo 'The event was still waiting after 30 seconds' && exit 1
+      - name: The seed is there, and a second run adds nothing
+        run: |
+          rows() {
+            docker compose exec -T postgres psql -U wardline -d wardline -Atc "
+              SELECT (SELECT count(*) FROM clinic_groups), (SELECT count(*) FROM clinics),
+                     (SELECT count(*) FROM accounts), (SELECT count(*) FROM staff_assignments)"
+          }
+          before=$(rows)
+          echo "groups|clinics|accounts|assignments: $before"
+          [ "$(echo "$before" | cut -d'|' -f2)" = 3 ]
+          docker compose run --rm seed
+          [ "$(rows)" = "$before" ]
       - name: Logs
         if: always()
         run: docker compose ps -a && docker compose logs --no-color --tail 60
