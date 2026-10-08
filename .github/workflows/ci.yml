@@ -113,11 +113,32 @@ jobs:
         if: always()
         run: docker compose ps -a && docker compose logs --no-color --tail 60
 
+  # The same stack, in a real browser.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - run: docker compose up -d --build --wait --wait-timeout 300
+      - run: pnpm --filter @wardline/e2e exec playwright install --with-deps chromium
+      - run: pnpm e2e
+      - name: Keep the report, with a trace of each failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 7
+      - name: Logs
+        if: failure()
+        run: docker compose ps -a && docker compose logs --no-color --tail 60
+
   # Branch protection requires this job only. Add new jobs to `needs`, and the rule on
   # main does not have to change.
   ci:
     if: always()
-    needs: [docs, lint, typecheck, unit, integration, compose]
+    needs: [docs, lint, typecheck, unit, integration, compose, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

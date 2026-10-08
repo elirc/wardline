@@ -19,6 +19,7 @@
     "db:migrate": "pnpm --filter @wardline/db run migrate",
     "db:deploy": "pnpm --filter @wardline/db run deploy",
     "seed": "tsx packages/db/seed/main.ts",
+    "e2e": "pnpm --filter @wardline/e2e run test",
     "typecheck:web": "tsc -p packages/ui && tsc -p apps/staff-web && tsc -p apps/portal-web"
   },
   "devDependencies": {
