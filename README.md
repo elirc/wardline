@@ -47,6 +47,16 @@ at <http://localhost:5180>, and the code for the second step appears on
 
 The three clinics are in three time zones: Chicago, New York and Denver.
 
+## End-to-end tests
+
+The Playwright tests in `e2e/` expect the system to be running, and start nothing themselves.
+
+```sh
+docker compose up -d --build --wait
+pnpm --filter @wardline/e2e exec playwright install chromium   # once
+pnpm e2e
+```
+
 ## About the team
 
 The engineers named in commits, pull requests and reviews are fictional. AI agents play

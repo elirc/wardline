@@ -73,3 +73,4 @@ one. Gaps in the numbering are normal.
 | D60 | Seeded rows get their IDs from a seeded random generator, and the seed only inserts rows that are missing | A second run then changes nothing, and it does not undo what someone changed by hand. Each topic has a generator of its own, so adding a table later does not move the IDs of rows that exist |
 | D61 | Every seeded account shares one password hash, with a salt taken from the seed | Argon2id is slow on purpose, and the full seed has thousands of accounts. The password is public anyway |
 | D62 | The seed runs from TypeScript through `tsx`, as the application's database role | The image already carries the tools that run the migrations. Using the limited role shows that seeding needs no extra rights |
+| D63 | The browser tests run in their own CI job against Compose, and start no servers themselves | They test what a new engineer gets from `docker compose up`, and the same files run against `pnpm dev` |
