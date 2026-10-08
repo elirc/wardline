@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import type { Db } from '@wardline/db';
-import type { Permission } from '@wardline/permissions';
+import type { Db, Prisma } from '@wardline/db';
+import type { Permission, StaffRole } from '@wardline/permissions';
 import type { TenantContext } from './context';
 import { Database } from './database';
 
@@ -16,6 +16,35 @@ export interface AuditEntry {
   fieldGroups?: string[];
   breakGlassGrantId?: string;
   outcome?: 'allowed' | 'denied';
+}
+
+/**
+ * What changed, for the actions where "who did it to which row" does not answer the question.
+ * Each action lists the keys it may use, and every value is a code from a fixed list or an ID.
+ * There is no place for free text or patient data, and an action that is not listed here
+ * cannot carry a detail at all. Adding one is a change to this type, which the owner of the
+ * audit log reviews.
+ */
+export interface AuditDetails {
+  'staff:manage':
+    | { change: 'invited' | 'left' }
+    | { change: 'given' | 'taken'; role: StaffRole; clinicId: string };
+}
+
+type DetailOf<A extends Permission> = [A] extends [keyof AuditDetails] ? AuditDetails[A] : never;
+
+/** Codes and IDs look like this. A sentence, a name or a date of birth does not. */
+const CODE = /^[A-Za-z0-9_:.-]{1,64}$/;
+
+/** The type cannot see a value that arrives as `string`, such as an ID. This can. */
+function checkDetail(detail: object): void {
+  const values = Object.values(detail);
+  if (
+    values.length > 8 ||
+    !values.every((value) => typeof value === 'string' && CODE.test(value))
+  ) {
+    throw new Error('An audit detail holds a few codes and IDs, and nothing else');
+  }
 }
 
 /**
@@ -38,11 +67,22 @@ export class AuditService {
   }
 
   /** For a change. The entry shares the fate of `db`, which is the transaction of the change. */
-  async record(ctx: TenantContext, db: Db, entry: AuditEntry): Promise<void> {
+  record<A extends Permission>(
+    ctx: TenantContext,
+    db: Db,
+    entry: AuditEntry & { action: A; detail?: DetailOf<A> },
+  ): Promise<void>;
+  async record(
+    ctx: TenantContext,
+    db: Db,
+    { detail, ...entry }: AuditEntry & { detail?: object },
+  ): Promise<void> {
     const { actor } = ctx;
+    if (detail) checkDetail(detail);
     await db.auditEvent.create({
       data: {
         ...entry,
+        ...(detail && { detail: detail as Prisma.InputJsonObject }),
         clinicGroupId: ctx.clinicGroupId,
         actorAccountId: 'accountId' in actor ? actor.accountId : null,
         actorKind: actor.kind,
