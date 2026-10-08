@@ -204,7 +204,7 @@ describe('contacts and insurance over HTTP', () => {
           policies: [
             {
               id: expect.any(String),
-              payer: { id: payer.id, name: 'Northstar Mutual' },
+              payer: { id: payer.id, code: payer.code, name: 'Northstar Mutual' },
               memberNumber: 'M-1001',
               groupNumber: null,
               priority: 'primary',
@@ -379,6 +379,63 @@ describe('contacts and insurance over HTTP', () => {
     });
   });
 
+  describe('history of contacts and insurance', () => {
+    it('says which contact or policy changed, and hides insurance from a nurse', async () => {
+      const payer = await t.make.payer(w.group);
+      caller = w.staff('front_desk');
+      await put('phone', { version: 1, phone: '555-0100' }).expect(200);
+      const next = { name: 'Charles Example', phone: '555-0101' };
+      await put('emergency', { version: 2, ...next }).expect(200);
+      await put('emergency', { version: 3, ...next, phone: '555-0102' }).expect(200);
+      await t.http().delete(`${path()}/contacts/phone?version=4`).expect(200);
+      const added = await t
+        .http()
+        .post(`${path()}/insurance`)
+        .send({
+          version: 5,
+          payerId: payer.id,
+          memberNumber: 'M-SECRET',
+          priority: 'primary',
+          validFrom: '2026-01-01',
+        })
+        .expect(201);
+      const policyId: string = added.body.insurance.policies[0].id;
+      const contacts = await t.prisma.patientContact.findMany();
+      const idOf = (kind: string) => contacts.find((contact) => contact.kind === kind)?.id;
+
+      const full = await t.http().get(`${path()}/history`).expect(200);
+      expect(full.body.items).toMatchObject([
+        { fieldGroup: 'insurance', entityType: 'insurance-policy', entityId: policyId },
+        // The removed contact is still named by its kind.
+        { entityType: 'patient-contact', entityId: idOf('phone'), contactKind: 'phone' },
+        {
+          entityType: 'patient-contact',
+          entityId: idOf('emergency'),
+          contactKind: 'emergency',
+          before: { phone: '555-0101' },
+          after: { phone: '555-0102' },
+        },
+        { entityId: idOf('emergency'), contactKind: 'emergency', before: null },
+        { entityId: idOf('phone'), contactKind: 'phone', after: { phone: '555-0100' } },
+      ]);
+      expect(full.body.items[0]).not.toHaveProperty('contactKind');
+
+      caller = w.staff('nurse');
+      const { body, text } = await t.http().get(`${path()}/history`).expect(200);
+      expect(body.withheld).toEqual(['insurance']);
+      expect(body.items.map((item: { fieldGroup: string }) => item.fieldGroup)).toEqual([
+        'contact',
+        'contact',
+        'contact',
+        'contact',
+      ]);
+      expect(text).not.toContain('M-SECRET');
+      expect(text).not.toContain(policyId);
+      const [read] = (await audits('patient.history:read')).slice(-1);
+      expect(read).toMatchObject({ actorRoles: ['nurse'], fieldGroups: ['contact'] });
+    });
+  });
+
   describe('the policy on the day of a visit', () => {
     let patients: PatientsService;
     let db: Database;
@@ -417,13 +474,47 @@ describe('contacts and insurance over HTTP', () => {
 
       expect(await on('2026-03-01')).toEqual({
         id: current.id,
-        payer: { id: payer.id, name: 'Northstar Mutual' },
+        payer: { id: payer.id, code: payer.code, name: 'Northstar Mutual' },
         memberNumber: current.memberNumber,
         groupNumber: null,
         priority: 'primary',
         validFrom: '2026-03-01',
         validTo: null,
       });
+    });
+
+    it('gives the same answer every time when two policies were written for one day', async () => {
+      const payer = await t.make.payer(w.group);
+      // Not through the service, which would refuse the second.
+      const older = await t.make.policy(w.lovelace, payer, { validFrom: day('2025-01-01') });
+      const newer = await t.make.policy(w.lovelace, payer, { validFrom: day('2026-01-01') });
+      const billing = w.staff('billing');
+      for (let run = 0; run < 3; run += 1) {
+        const found = await patients.insuranceOn(
+          billing,
+          db.for(billing),
+          w.lovelace.id,
+          '2026-05-05',
+        );
+        expect(found?.id).toBe(newer.id);
+      }
+      const before = await patients.insuranceOn(
+        billing,
+        db.for(billing),
+        w.lovelace.id,
+        '2025-05-05',
+      );
+      expect(before?.id).toBe(older.id);
+    });
+
+    it('refuses a date that is not one, before reading anything', async () => {
+      const billing = w.staff('billing');
+      for (const date of ['2026-02-30', '05/05/2026', '2026-05-05T10:00:00Z', '']) {
+        await expect(
+          patients.insuranceOn(billing, db.for(billing), w.lovelace.id, date),
+        ).rejects.toMatchObject({ status: 400, code: 'invalid-date' });
+      }
+      expect(await audits('patient.insurance:read')).toEqual([]);
     });
 
     it('is audited as a read of the insurance group, also when there is none', async () => {
