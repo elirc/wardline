@@ -21,6 +21,32 @@ Planning. Nothing runs yet.
 | [Delivery plan](docs/delivery-plan.md) | Team, sprints and the definition of done |
 | [Decisions log](docs/decisions-log.md) | Smaller calls |
 
+## Signing in
+
+`docker compose up` builds the system, runs the migrations and adds the small seed. `pnpm seed`
+adds it to a database that is already running, and adds nothing the second time. Staff sign in
+at <http://localhost:5180>, and the code for the second step appears on
+<http://localhost:3181>. The group is the first column, and everyone's password is
+`wardline-demo`.
+
+| Group | Address | Role | Clinic |
+| --- | --- | --- | --- |
+| `north-shore` | `physician@north-shore.example.com` | Physician | Lakeview Clinic |
+| `north-shore` | `nurse@north-shore.example.com` | Nurse | Lakeview Clinic |
+| `north-shore` | `front-desk@north-shore.example.com` | Front desk | Lakeview Clinic |
+| `north-shore` | `billing@north-shore.example.com` | Billing | Lakeview Clinic |
+| `north-shore` | `clinic-admin@north-shore.example.com` | Clinic admin | Lakeview Clinic |
+| `north-shore` | `front-desk.harbor@north-shore.example.com` | Front desk | Harbor Point Clinic |
+| `north-shore` | `physician.harbor@north-shore.example.com` | Physician and clinic admin | Harbor Point Clinic |
+| `cedar-valley` | `physician@cedar-valley.example.com` | Physician | Cedar Valley Family Practice |
+| `cedar-valley` | `nurse@cedar-valley.example.com` | Nurse | Cedar Valley Family Practice |
+| `cedar-valley` | `front-desk@cedar-valley.example.com` | Front desk | Cedar Valley Family Practice |
+| `cedar-valley` | `billing@cedar-valley.example.com` | Billing | Cedar Valley Family Practice |
+| `cedar-valley` | `clinic-admin@cedar-valley.example.com` | Clinic admin | Cedar Valley Family Practice |
+| any of the two | `system-admin@wardline-operations.example.com` | System admin | Every clinic of the group |
+
+The three clinics are in three time zones: Chicago, New York and Denver.
+
 ## About the team
 
 The engineers named in commits, pull requests and reviews are fictional. AI agents play
