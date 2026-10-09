@@ -1,7 +1,8 @@
 import type { Random } from './random';
 
-// The two halves are drawn apart, and most family names are made up, so that a pair is nobody
-// in particular.
+// The two halves are drawn apart, so a pair is nobody in particular. Some pairs will also be
+// somebody's real name. The address at example.com, the 555-01xx number and the invented
+// street are what show that the person is not real.
 const GIVEN = [
   'Adaeze',
   'Alma',
@@ -121,7 +122,17 @@ export function phoneNumber(random: Random, areaCode: string): string {
   return `+1${areaCode}55501${String(random.int(0, 99)).padStart(2, '0')}`;
 }
 
-const STREETS = ['Alder', 'Birch', 'Canal', 'Juniper', 'Lantern', 'Mill', 'Orchard', 'Quarry'];
+// Invented, so that no address next to a real city and postcode is a place.
+const STREETS = [
+  'Emberwick',
+  'Larkhollow',
+  'Mossgate',
+  'Pennywhistle',
+  'Quillhaven',
+  'Sablebrook',
+  'Tindlewood',
+  'Wrenfold',
+];
 
 export const streetAddress = (random: Random) =>
   `${random.int(100, 1900)} ${random.pick(STREETS)} ${random.pick(['Street', 'Avenue', 'Road'])}`;
