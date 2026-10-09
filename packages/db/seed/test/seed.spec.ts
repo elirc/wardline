@@ -25,7 +25,13 @@ describe('seed', () => {
     expect(inserted(second)).toBe(0);
     expect(await db.prisma.clinic.count()).toBe(3);
     expect(await db.prisma.patient.count()).toBe(30);
-    expect(await db.prisma.patientRecordVersion.count()).toBe(60);
+    expect(await db.prisma.payer.count()).toBe(9);
+    expect(await db.prisma.patientContact.count()).toBe(first.patientContact.built);
+    expect(await db.prisma.insurancePolicy.count()).toBe(first.insurancePolicy.built);
+    expect(first.insurancePolicy.built).toBeGreaterThan(15);
+    expect(await db.prisma.patientRecordVersion.count()).toBe(
+      60 + first.patientContact.built + first.insurancePolicy.built,
+    );
     expect(await db.prisma.account.count()).toBe(first.account.built);
   });
 
