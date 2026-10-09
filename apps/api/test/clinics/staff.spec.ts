@@ -36,6 +36,26 @@ describe('staff', () => {
     });
   const audited = (outcome: 'allowed' | 'denied') =>
     t.prisma.auditEvent.findMany({ where: { outcome }, orderBy: { occurredAt: 'asc' } });
+  /**
+   * What the audit log says was changed for one person, such as "given nurse north". Sorted,
+   * because entries from one transaction carry the same time.
+   */
+  const changesTo = async (staffMemberId: string, by?: Admin) => {
+    const rows = await audited('allowed');
+    for (const row of rows) {
+      expect(row).toMatchObject({ action: 'staff:manage', resourceId: staffMemberId });
+      if (by) expect(row.actorAccountId).toBe(w[by].account.id);
+    }
+    return rows
+      .map((row) => {
+        const { change, role, clinicId } = row.detail as Record<string, string | undefined>;
+        // The clinic is on the entry itself as well, where the other audit queries look.
+        expect(row.clinicId).toBe(clinicId ?? null);
+        const place = (['north', 'south', 'far'] as const).find((p) => w[p].id === clinicId);
+        return [change, role, place].filter(Boolean).join(' ');
+      })
+      .sort();
+  };
 
   beforeAll(async () => {
     t = await startAppWithCallers();
@@ -232,13 +252,10 @@ describe('staff', () => {
       expect(await events()).toMatchObject([
         { clinicGroupId: w.ours.id, payload: { staffMemberId: body.id, clinicId: w.north.id } },
       ]);
-      expect(await audited('allowed')).toMatchObject([
-        {
-          action: 'staff:manage',
-          resourceId: body.id,
-          clinicId: w.north.id,
-          actorAccountId: w.northAdmin.account.id,
-        },
+      expect(await changesTo(body.id, 'northAdmin')).toEqual([
+        'given front_desk north',
+        'given nurse north',
+        'invited',
       ]);
     });
 
@@ -452,8 +469,10 @@ describe('staff', () => {
       expect(await events()).toMatchObject([
         { payload: { staffMemberId: floater.id, clinicId: w.north.id } },
       ]);
-      expect(await audited('allowed')).toMatchObject([
-        { action: 'staff:manage', resourceId: floater.id, clinicId: w.north.id },
+      // The role that stayed is not mentioned, and neither is the other clinic.
+      expect(await changesTo(floater.id, 'northAdmin')).toEqual([
+        'given physician north',
+        'taken billing north',
       ]);
     });
 
@@ -625,12 +644,10 @@ describe('staff', () => {
           { staffMemberId: floater.id, clinicId: w.south.id },
         ]),
       );
-      expect(await audited('allowed')).toMatchObject([
-        {
-          action: 'staff:manage',
-          resourceId: floater.id,
-          actorAccountId: w.bothAdmin.account.id,
-        },
+      expect(await changesTo(floater.id, 'bothAdmin')).toEqual([
+        'left',
+        'taken billing south',
+        'taken nurse north',
       ]);
       expect((await member(w.nurse.id)).account.status).toBe('active');
       expect(await rolesOf(w.nurse.id)).toEqual(['north:nurse']);
@@ -655,7 +672,7 @@ describe('staff', () => {
       await leave('operator', w.nurse.id).expect(204);
       await leave('operator', w.nurse.id).expect(204);
       expect(await events()).toHaveLength(1);
-      expect(await audited('allowed')).toHaveLength(1);
+      expect(await changesTo(w.nurse.id)).toEqual(['left', 'taken nurse north']);
 
       // Someone who has left holds no role, so a clinic admin is refused, and it is recorded.
       const answer = await leave('northAdmin', w.nurse.id).expect(403);

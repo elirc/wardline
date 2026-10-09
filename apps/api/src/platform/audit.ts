@@ -29,6 +29,8 @@ export interface AuditDetails {
   'staff:manage':
     | { change: 'invited' | 'left' }
     | { change: 'given' | 'taken'; role: StaffRole; clinicId: string };
+  /** The permission itself arrives with the route that makes a staff member bookable. */
+  'provider:manage': { change: 'made-bookable' };
 }
 
 type DetailOf<A extends Permission> = [A] extends [keyof AuditDetails] ? AuditDetails[A] : never;
