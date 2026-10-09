@@ -43,6 +43,13 @@ describe('seed', () => {
     expect(ids).toEqual(expect.arrayContaining([{ id: kept?.id }, { id: gone?.id }]));
   });
 
+  it('stops with a reason when the database holds a group that it did not build', async () => {
+    await db.prisma.clinicGroup.create({ data: { slug: 'north-shore', name: 'Somebody else' } });
+
+    await expect(seed(db.prisma, SMALL)).rejects.toThrow(/clinicGroup clashes .* another ID/);
+    expect(await db.prisma.clinic.count()).toBe(0);
+  });
+
   it('lets everyone sign in with the demo password', async () => {
     await seed(db.prisma, SMALL);
     const accounts = await db.prisma.account.findMany();

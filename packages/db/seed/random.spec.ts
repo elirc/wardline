@@ -2,7 +2,7 @@ import { createRandom } from './random';
 
 const draw = (seed: string) => {
   const random = createRandom(seed);
-  return [random.int(1, 1000), random.uuid(), random.pick(['a', 'b', 'c']), random.uuid()];
+  return [random.int(1, 1000), random.pick(['a', 'b', 'c']), random.bytes(4).toString('hex')];
 };
 
 describe('createRandom', () => {
@@ -18,24 +18,14 @@ describe('createRandom', () => {
     expect(new Set(values)).toEqual(new Set([3, 4, 5, 6, 7]));
   });
 
-  it('makes IDs in the shape of uuidv7, in rising order', () => {
-    const random = createRandom('ids');
-    const ids = Array.from({ length: 50 }, () => random.uuid());
-
-    for (const id of ids) {
-      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    }
-    expect([...ids].sort()).toEqual(ids);
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
   it('keeps a topic unchanged, whatever was drawn elsewhere', () => {
     const quiet = createRandom('seed');
     const busy = createRandom('seed');
     busy.int(1, 10);
-    busy.fork('clinics').uuid();
+    busy.fork('clinics').int(1, 10);
 
-    expect(busy.fork('staff').uuid()).toBe(quiet.fork('staff').uuid());
-    expect(quiet.fork('staff').uuid()).not.toBe(quiet.fork('clinics').uuid());
+    const value = (random: typeof quiet, topic: string) => random.fork(topic).int(1, 1e9);
+    expect(value(busy, 'staff')).toBe(value(quiet, 'staff'));
+    expect(value(quiet, 'staff')).not.toBe(value(quiet, 'clinics'));
   });
 });
