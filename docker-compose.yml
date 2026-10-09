@@ -60,6 +60,10 @@ services:
   # so it runs on every start.
   seed:
     <<: *app
+    environment:
+      DATABASE_URL: postgresql://wardline_app:wardline_app@postgres:5432/wardline
+      # The seed refuses to run without this. It creates accounts with a public password.
+      SEED_DEVELOPMENT_DATABASE: 'yes'
     command: node node_modules/tsx/dist/cli.mjs packages/db/seed/main.ts
     depends_on:
       migrate: { condition: service_completed_successfully }
