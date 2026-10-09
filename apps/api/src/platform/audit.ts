@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Db, Prisma } from '@wardline/db';
-import type { Permission, StaffRole } from '@wardline/permissions';
+import { STAFF_ROLES, type Permission } from '@wardline/permissions';
 import type { TenantContext } from './context';
 import { Database } from './database';
 
@@ -18,34 +18,61 @@ export interface AuditEntry {
   outcome?: 'allowed' | 'denied';
 }
 
+/** A key that holds the ID of one of our rows. */
+const ID = 'id';
+type Shape = Readonly<Record<string, readonly string[] | typeof ID>>;
+
 /**
- * What changed, for the actions where "who did it to which row" does not answer the question.
- * Each action lists the keys it may use, and every value is a code from a fixed list or an ID.
- * There is no place for free text or patient data, and an action that is not listed here
- * cannot carry a detail at all. Adding one is a change to this type, which the owner of the
- * audit log reviews.
+ * What an audit entry may say about a change, for the actions where "who did it to which row"
+ * does not answer the question. This table is the whole rule. For each action it lists the
+ * shapes a detail may have, and for each key either the codes it may hold or that it holds an
+ * ID. The type and the check at run time both come from it, so they cannot drift apart.
+ *
+ * There is no place here for free text. A patient is named in the entry's `patientId` and
+ * never in `detail`: the patient index looks at that column, and so does the rule that system
+ * admins see patients by ID only. An audit row can never be deleted, so a new line in this
+ * table is reviewed by the owner of the audit log.
  */
-export interface AuditDetails {
-  'staff:manage':
-    | { change: 'invited' | 'left' }
-    | { change: 'given' | 'taken'; role: StaffRole; clinicId: string };
+export const AUDIT_DETAILS = {
+  'staff:manage': [
+    { change: ['invited', 'left'] },
+    { change: ['given', 'taken'], role: STAFF_ROLES, clinicId: ID },
+  ],
   /** The permission itself arrives with the route that makes a staff member bookable. */
-  'provider:manage': { change: 'made-bookable' };
-}
+  'provider:manage': [{ change: ['made-bookable'] }],
+} as const satisfies Record<string, readonly Shape[]>;
+
+type ValueOf<V> = V extends typeof ID ? string : V extends readonly (infer Code)[] ? Code : never;
+type DetailOfShape<S> = { -readonly [K in keyof S]: ValueOf<S[K]> };
+
+/** The detail each action may carry, as the table above says it. */
+export type AuditDetails = {
+  [A in keyof typeof AUDIT_DETAILS]: DetailOfShape<(typeof AUDIT_DETAILS)[A][number]>;
+};
 
 type DetailOf<A extends Permission> = [A] extends [keyof AuditDetails] ? AuditDetails[A] : never;
 
-/** Codes and IDs look like this. A sentence, a name or a date of birth does not. */
-const CODE = /^[A-Za-z0-9_:.-]{1,64}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The type cannot see a value that arrives as `string`, such as an ID. This can. */
-function checkDetail(detail: object): void {
-  const values = Object.values(detail);
-  if (
-    values.length > 8 ||
-    !values.every((value) => typeof value === 'string' && CODE.test(value))
-  ) {
-    throw new Error('An audit detail holds a few codes and IDs, and nothing else');
+/**
+ * The compiler stops a wrong detail only when it is written out as a literal. A variable with
+ * an extra key compiles, and an ID is any `string` to it. So every detail is held against the
+ * table once more here: exactly the keys of one shape, a code from the list, a UUID for an ID.
+ */
+function checkDetail(action: string, detail: object): void {
+  const shapes: readonly Shape[] = Object.hasOwn(AUDIT_DETAILS, action)
+    ? AUDIT_DETAILS[action as keyof typeof AUDIT_DETAILS]
+    : [];
+  const given = Object.entries(detail);
+  const fits = (shape: Shape) =>
+    given.length === Object.keys(shape).length &&
+    given.every(([key, value]) => {
+      const allowed = Object.hasOwn(shape, key) ? shape[key] : undefined;
+      if (allowed === undefined || typeof value !== 'string') return false;
+      return allowed === ID ? UUID.test(value) : allowed.includes(value);
+    });
+  if (!shapes.some(fits)) {
+    throw new Error('An audit detail may hold only the keys, codes and IDs listed for its action');
   }
 }
 
@@ -80,7 +107,7 @@ export class AuditService {
     { detail, ...entry }: AuditEntry & { detail?: object },
   ): Promise<void> {
     const { actor } = ctx;
-    if (detail) checkDetail(detail);
+    if (detail) checkDetail(entry.action, detail);
     await db.auditEvent.create({
       data: {
         ...entry,

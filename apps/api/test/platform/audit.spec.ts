@@ -74,28 +74,71 @@ describe('what an audit entry says about a change', () => {
     expect(await db.for(ctx).auditEvent.count()).toBe(1);
   });
 
-  it.each([
-    ['a sentence', 'Asked for by Jane Example on the phone'],
-    ['a date', '1984-03-07T00:00:00Z and more'],
-    ['nothing', ''],
-  ])('refuses %s where an ID belongs, and records nothing', async (_what, clinicId) => {
-    const entry = audit.record(ctx, db.for(ctx), {
-      ...staffChange,
-      action: 'staff:manage',
-      detail: { change: 'given', role: 'nurse', clinicId },
-    });
-    await expect(entry).rejects.toThrow('codes and IDs');
-    expect(await t.prisma.auditEvent.count()).toBe(0);
-  });
+  describe('refuses, and records nothing,', () => {
+    const refused = async (entry: Promise<void>) => {
+      await expect(entry).rejects.toThrow('listed for its action');
+      expect(await t.prisma.auditEvent.count()).toBe(0);
+    };
+    const given = (detail: object) =>
+      audit.record(ctx, db.for(ctx), {
+        ...staffChange,
+        action: 'staff:manage',
+        detail: detail as never,
+      });
 
-  it('refuses a value that is not text, however it got past the compiler', async () => {
-    const detail = { change: 'given', role: 'nurse', clinicId: { nested: 'object' } };
-    const entry = audit.record(ctx, db.for(ctx), {
-      ...staffChange,
-      action: 'staff:manage',
-      detail: detail as never,
+    it.each([
+      ['a date of birth', '1984-03-07'],
+      ['a name of one word', 'Lovelace'],
+      ['a record number', 'P00012345'],
+      ['a sentence', 'Asked for by Jane Example on the phone'],
+      ['nothing', ''],
+    ])('%s where an ID belongs', async (_what, clinicId) => {
+      // No cast here: to the compiler an ID is any string, so only the check can refuse it.
+      await refused(
+        audit.record(ctx, db.for(ctx), {
+          ...staffChange,
+          action: 'staff:manage',
+          detail: { change: 'given', role: 'nurse', clinicId },
+        }),
+      );
     });
-    await expect(entry).rejects.toThrow('codes and IDs');
+
+    it('a key that is not on the list, in a variable that the compiler lets through', async () => {
+      const detail = { change: 'left' as const, note: 'Lovelace' };
+      await refused(
+        audit.record(ctx, db.for(ctx), { ...staffChange, action: 'staff:manage', detail }),
+      );
+    });
+
+    it('a role that is not on the list', async () => {
+      await refused(given({ change: 'given', role: 'head_of_everything', clinicId: CLINIC }));
+    });
+
+    it('a code that is not on the list', async () => {
+      await refused(given({ change: 'promoted' }));
+    });
+
+    it('a shape with a key missing, or with the keys of two shapes mixed', async () => {
+      await refused(given({ change: 'given', role: 'nurse' }));
+      await refused(given({ change: 'left', role: 'nurse', clinicId: CLINIC }));
+      await refused(given({}));
+    });
+
+    it('a value that is not text', async () => {
+      await refused(given({ change: 'given', role: 'nurse', clinicId: { nested: CLINIC } }));
+      await refused(given({ change: ['left'] }));
+    });
+
+    it('a detail on an action that has none, or a key borrowed from every object', async () => {
+      await refused(
+        audit.record(ctx, db.for(ctx), {
+          ...staffChange,
+          action: 'staff:read',
+          detail: { change: 'left' } as never,
+        }),
+      );
+      await refused(given({ toString: 'left' }));
+    });
   });
 
   // These never run. The compiler checks them: each line must be an error, or the build fails.
