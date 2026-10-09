@@ -1,3 +1,5 @@
+import { buildGroup, type Rows } from './build';
+import { createRandom } from './random';
 import { buildAll } from './seed';
 import { SMALL } from './shape';
 
@@ -9,6 +11,53 @@ const every = <K extends keyof (typeof all)[number]>(table: K) =>
 describe('the small seed', () => {
   it('builds the same rows every time, IDs included', () => {
     expect(build()).toEqual(all);
+  });
+
+  it('gives each row the ID of its name', () => {
+    // Written out, because comparing the builder with itself cannot show that an ID moved. If
+    // one of these changes, databases that are already seeded no longer match the seed.
+    expect(all[0]?.clinicGroup[0]?.id).toBe('019b76da-a800-730d-a828-bced1f0892a8');
+    expect(all[0]?.clinic[1]?.id).toBe('019b76da-a800-77e6-b263-e3276744d11a');
+    expect(
+      all[0]?.account.find(({ email }) => email === 'front-desk@north-shore.example.com')?.id,
+    ).toBe('019b76da-a800-7791-bc9b-335d7c8d936a');
+    expect(all[1]?.patient[9]?.id).toBe('019b76da-a800-74eb-ae55-93951a9e7207');
+    expect(all[0]?.patientRecordVersion[1]?.id).toBe('019b76da-a801-7090-8668-a49133745e12');
+  });
+
+  it('keeps every ID when a builder draws one more value for each row', () => {
+    const ids = (rows: Rows) =>
+      Object.fromEntries(
+        Object.entries(rows).map(([table, list]) => [
+          table,
+          (list as Record<string, unknown>[]).map((row) =>
+            Object.fromEntries(Object.entries(row).filter(([column]) => /^id$|Id$/.test(column))),
+          ),
+        ]),
+      );
+    const [north] = SMALL.groups;
+    if (!north) throw new Error('The small seed has no groups');
+    // What a new column does: every row's generator has given out one value already.
+    const changed = buildGroup(north, SMALL.seed, 'a-hash', (key) => {
+      const random = createRandom(`${SMALL.seed}/${north.slug}/${key}`);
+      random.int(0, 9);
+      return random;
+    });
+
+    expect(changed.staffMember).not.toEqual(all[0]?.staffMember);
+    expect(changed.patient.map((patient) => patient.recordNumber)).not.toEqual(
+      all[0]?.patient.map((patient) => patient.recordNumber),
+    );
+    // Whether a patient is also known at a second clinic is drawn, so those rows come and go.
+    const { patientClinic: _drawn, ...kept } = ids(changed);
+    const { patientClinic: _before, ...before } = ids(all[0] as Rows);
+    expect(kept).toEqual(before);
+  });
+
+  it('makes everyone with a portal account an adult', () => {
+    for (const patient of every('patient').filter(({ accountId }) => accountId)) {
+      expect(new Date(patient.dateOfBirth).getUTCFullYear()).toBeLessThanOrEqual(2005);
+    }
   });
 
   it('builds other people from another seed', () => {

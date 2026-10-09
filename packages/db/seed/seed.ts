@@ -19,10 +19,7 @@ export const hashPassword = (shape: Shape) =>
 
 /** The rows of every group, one group at a time, so the full seed never holds them all. */
 export function* buildAll(shape: Shape, passwordHash: string): Generator<Rows> {
-  const random = createRandom(shape.seed);
-  for (const group of shape.groups) {
-    yield buildGroup(group, random.fork(`group/${group.slug}`), passwordHash);
-  }
+  for (const group of shape.groups) yield buildGroup(group, shape.seed, passwordHash);
 }
 
 /** Builds the shape and inserts whatever is missing. Safe to run again. */
