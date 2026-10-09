@@ -9,7 +9,8 @@ along. It does not give clinical advice, check doses or suggest diagnoses.
 
 ## Status
 
-Planning. Nothing runs yet.
+Sprint 1 is being finished: sign-in, clinics and staff, and the patient register. `docker compose up`
+runs all of it.
 
 | Read | For |
 | --- | --- |
@@ -24,7 +25,11 @@ Planning. Nothing runs yet.
 ## Signing in
 
 `docker compose up` builds the system, runs the migrations and adds the small seed. `pnpm seed`
-adds it to a database that is already running, and adds nothing the second time. Staff sign in
+adds it to a database that is already running, and adds nothing the second time. It refuses to
+run unless `SEED_DEVELOPMENT_DATABASE=yes` is set, as `.env.example` does, because these
+accounts must never exist where real people sign in. If the seed stops because a row clashes
+with one under another ID, the database was seeded by an older version: remove it with
+`docker compose down -v` and start again. Staff sign in
 at <http://localhost:5180>, and the code for the second step appears on
 <http://localhost:3181>. The group is the first column, and everyone's password is
 `wardline-demo`.
