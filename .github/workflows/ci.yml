@@ -102,11 +102,13 @@ jobs:
           rows() {
             docker compose exec -T postgres psql -U wardline -d wardline -Atc "
               SELECT (SELECT count(*) FROM clinic_groups), (SELECT count(*) FROM clinics),
-                     (SELECT count(*) FROM accounts), (SELECT count(*) FROM staff_assignments)"
+                     (SELECT count(*) FROM accounts), (SELECT count(*) FROM staff_assignments),
+                     (SELECT count(*) FROM patients), (SELECT count(*) FROM patient_record_versions)"
           }
           before=$(rows)
-          echo "groups|clinics|accounts|assignments: $before"
+          echo "groups|clinics|accounts|assignments|patients|versions: $before"
           [ "$(echo "$before" | cut -d'|' -f2)" = 3 ]
+          [ "$(echo "$before" | cut -d'|' -f5)" = 30 ]
           docker compose run --rm seed
           [ "$(rows)" = "$before" ]
       - name: Logs

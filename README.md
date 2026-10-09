@@ -43,7 +43,11 @@ at <http://localhost:5180>, and the code for the second step appears on
 | `cedar-valley` | `front-desk@cedar-valley.example.com` | Front desk | Cedar Valley Family Practice |
 | `cedar-valley` | `billing@cedar-valley.example.com` | Billing | Cedar Valley Family Practice |
 | `cedar-valley` | `clinic-admin@cedar-valley.example.com` | Clinic admin | Cedar Valley Family Practice |
-| any of the two | `system-admin@wardline-operations.example.com` | System admin | Every clinic of the group |
+| either | `system-admin@wardline-operations.example.com` | System admin | Every clinic of the group |
+
+There are 30 patients: 20 at North Shore and 10 at Cedar Valley. One in each group has a portal
+account, `patient@north-shore.example.com` and `patient@cedar-valley.example.com`, and signs in
+at <http://localhost:5181>.
 
 The three clinics are in three time zones: Chicago, New York and Denver.
 

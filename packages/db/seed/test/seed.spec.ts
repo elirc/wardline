@@ -24,6 +24,8 @@ describe('seed', () => {
     expect(first.clinic).toEqual({ built: 3, inserted: 3 });
     expect(inserted(second)).toBe(0);
     expect(await db.prisma.clinic.count()).toBe(3);
+    expect(await db.prisma.patient.count()).toBe(30);
+    expect(await db.prisma.patientRecordVersion.count()).toBe(60);
     expect(await db.prisma.account.count()).toBe(first.account.built);
   });
 

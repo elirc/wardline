@@ -24,6 +24,10 @@ export interface GroupShape {
   staff: readonly StaffShape[];
   /** System admins. Only Wardline's own group has any. */
   operators?: readonly string[];
+  /** How many patients to invent. They are spread over the group's clinics. */
+  patients: number;
+  /** The first patients get a portal account each, with these addresses. */
+  portalLogins?: readonly string[];
 }
 
 /** How much to build. The seed turns this into rows, and invents the people. */
@@ -79,6 +83,8 @@ export const SMALL: Shape = {
           ],
         },
       ],
+      patients: 20,
+      portalLogins: ['patient'],
     },
     {
       slug: 'cedar-valley',
@@ -94,6 +100,8 @@ export const SMALL: Shape = {
         },
       ],
       staff: everyRoleAt(0),
+      patients: 10,
+      portalLogins: ['patient'],
     },
     {
       // Sign-in looks for operators in the group with this slug.
@@ -102,6 +110,7 @@ export const SMALL: Shape = {
       clinics: [],
       staff: [],
       operators: ['system-admin'],
+      patients: 0,
     },
   ],
 };
