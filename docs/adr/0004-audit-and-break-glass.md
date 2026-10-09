@@ -35,9 +35,12 @@ Option 3. Services call `AuditService.record` for every read and write of patien
   has its own permission.
 - A change to who has access says what changed. "Managed a staff member" does not tell a
   reviewer which role was given or taken, so such an event carries a `detail`: a flat object
-  of codes and IDs, such as `{ change: 'given', role: 'nurse', clinicId }`. The type
-  `AuditDetails` lists the keys each action may use, and the service refuses any value that
-  is not a code or an ID. It is not a place for free text or for patient data.
+  of codes and IDs, such as `{ change: 'given', role: 'nurse', clinicId }`. One table,
+  `AUDIT_DETAILS`, lists for each action the keys a detail may have, and for each key the
+  codes it may hold or that it holds an ID. The type comes from that table, and the service
+  holds every detail against it again before writing: an unknown key, a code that is not
+  listed, or an ID that is not a UUID is refused. It is not a place for free text. A patient
+  is named in `patient_id`, never in `detail`.
 - The application's database role can insert and select audit rows, and cannot change them.
 - The table is partitioned by month, so old months can be archived without a large delete.
 
