@@ -12,7 +12,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: ci,
-  retries: ci ? 1 : 0,
+  // A second try would meet what the first one left in the database, and would hide a test
+  // that fails now and then.
+  retries: 0,
   reporter: ci ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     ...devices['Desktop Chrome'],
