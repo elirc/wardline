@@ -50,7 +50,9 @@ export type AuditDetails = {
   [A in keyof typeof AUDIT_DETAILS]: DetailOfShape<(typeof AUDIT_DETAILS)[A][number]>;
 };
 
-type DetailOf<A extends Permission> = [A] extends [keyof AuditDetails] ? AuditDetails[A] : never;
+/** Whatever an entry may name as its action, so that this follows when that list grows. */
+type Action = AuditEntry['action'];
+type DetailOf<A extends Action> = [A] extends [keyof AuditDetails] ? AuditDetails[A] : never;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -96,7 +98,7 @@ export class AuditService {
   }
 
   /** For a change. The entry shares the fate of `db`, which is the transaction of the change. */
-  record<A extends Permission>(
+  record<A extends Action>(
     ctx: TenantContext,
     db: Db,
     entry: AuditEntry & { action: A; detail?: DetailOf<A> },
