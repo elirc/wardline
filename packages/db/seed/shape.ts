@@ -17,6 +17,12 @@ export interface StaffShape {
   roles: readonly { clinic: number; role: StaffRole }[];
 }
 
+export interface PayerShape {
+  /** Short and stable. The payer's ID comes from it. */
+  code: string;
+  name: string;
+}
+
 export interface GroupShape {
   slug: string;
   name: string;
@@ -24,6 +30,8 @@ export interface GroupShape {
   staff: readonly StaffShape[];
   /** System admins. Only Wardline's own group has any. */
   operators?: readonly string[];
+  /** The insurers that the group's patients are covered by. Without any, nobody is insured. */
+  payers?: readonly PayerShape[];
   /** How many patients to invent. They are spread over the group's clinics. */
   patients: number;
   /** The first patients get a portal account each, with these addresses. */
@@ -83,6 +91,14 @@ export const SMALL: Shape = {
           ],
         },
       ],
+      // Invented, like the street names, so that no policy names a real insurer.
+      payers: [
+        { code: 'EMBERWICK', name: 'Emberwick Mutual' },
+        { code: 'LARKHOLLOW', name: 'Larkhollow Health Plan' },
+        { code: 'QUILLHAVEN', name: 'Quillhaven Assurance' },
+        { code: 'SABLEBROOK', name: 'Sablebrook Cooperative' },
+        { code: 'TINDLEWOOD', name: 'Tindlewood Public Plan' },
+      ],
       patients: 20,
       portalLogins: ['patient'],
     },
@@ -100,6 +116,12 @@ export const SMALL: Shape = {
         },
       ],
       staff: everyRoleAt(0),
+      payers: [
+        { code: 'MOSSGATE', name: 'Mossgate Mutual' },
+        { code: 'WRENFOLD', name: 'Wrenfold Health Plan' },
+        { code: 'PENNYWHISTLE', name: 'Pennywhistle Assurance' },
+        { code: 'JUNIPER', name: 'Juniper Hollow Cooperative' },
+      ],
       patients: 10,
       portalLogins: ['patient'],
     },

@@ -7,23 +7,29 @@ import type { GroupShape } from './shape';
 /** Rows per table. The keys are in an order that satisfies the foreign keys. */
 export interface Rows {
   clinicGroup: Prisma.ClinicGroupCreateManyInput[];
+  payer: Prisma.PayerCreateManyInput[];
   clinic: Prisma.ClinicCreateManyInput[];
   account: Prisma.AccountCreateManyInput[];
   staffMember: Prisma.StaffMemberCreateManyInput[];
   staffAssignment: Prisma.StaffAssignmentCreateManyInput[];
   patient: Prisma.PatientCreateManyInput[];
   patientClinic: Prisma.PatientClinicCreateManyInput[];
+  patientContact: Prisma.PatientContactCreateManyInput[];
+  insurancePolicy: Prisma.InsurancePolicyCreateManyInput[];
   patientRecordVersion: Prisma.PatientRecordVersionCreateManyInput[];
 }
 
 export const emptyRows = (): Rows => ({
   clinicGroup: [],
+  payer: [],
   clinic: [],
   account: [],
   staffMember: [],
   staffAssignment: [],
   patient: [],
   patientClinic: [],
+  patientContact: [],
+  insurancePolicy: [],
   patientRecordVersion: [],
 });
 
@@ -34,6 +40,27 @@ const SEXES = ['female', 'female', 'female', 'male', 'male', 'male', 'other', 'u
 /** A day from 1936 on, at midnight UTC, which is how Prisma writes a `date` column. */
 const birthDate = (random: Random, latestYear: number) =>
   new Date(Date.UTC(random.int(1936, latestYear), random.int(0, 11), random.int(1, 28)));
+
+type ContactKind = 'phone' | 'email' | 'address' | 'emergency';
+type ContactFields = Partial<
+  Record<
+    | 'name'
+    | 'relationship'
+    | 'phone'
+    | 'email'
+    | 'line1'
+    | 'line2'
+    | 'city'
+    | 'region'
+    | 'postalCode',
+    string | null
+  >
+>;
+const RELATIONSHIPS = ['spouse', 'parent', 'child', 'sibling', 'friend', 'neighbour'] as const;
+const localDate = (date: Date) => date.toISOString().slice(0, 10);
+/** The first day of a month, at midnight UTC. Cover starts and ends with a month. */
+const monthStart = (year: number, month: number) => new Date(Date.UTC(year, month, 1));
+const dayBefore = (date: Date) => new Date(date.getTime() - 86_400_000);
 
 /** The generator for one row, by a key such as `staff/nurse`. */
 export type RandomFor = (key: string) => Random;
@@ -63,6 +90,12 @@ export function buildGroup(
     stableId(seed, [kind, shape.slug, key].filter(Boolean).join(':'), tick);
   const clinicGroupId = id('group');
   rows.clinicGroup.push({ id: clinicGroupId, slug: shape.slug, name: shape.name });
+
+  const payerIds = (shape.payers ?? []).map(({ code, name }) => {
+    const payerId = id('payer', code);
+    rows.payer.push({ id: payerId, clinicGroupId, code, name });
+    return payerId;
+  });
 
   const clinicIds = shape.clinics.map((clinic) => {
     const random = randomFor(`clinic/${clinic.name}`);
@@ -160,7 +193,7 @@ export function buildGroup(
     // What registering a patient writes to the history: one entry per field group. The
     // history is read in ID order, so the second entry is stamped a millisecond later.
     const { preferredName, sex, language } = patient;
-    const dateOfBirth = patient.dateOfBirth.toISOString().slice(0, 10);
+    const dateOfBirth = localDate(patient.dateOfBirth);
     const first = { clinicGroupId, patientId, entityType: 'patient', entityId: patientId };
     rows.patientRecordVersion.push(
       {
@@ -176,6 +209,128 @@ export function buildGroup(
         after: { sex, language },
       },
     );
+
+    // Later entries of the history, in the order they are pushed. An edit through the API
+    // writes the same entry: the fields of the new row, under its field group.
+    let tick = 1;
+    const record = (
+      fieldGroup: 'contact' | 'insurance',
+      entityId: string,
+      key: string,
+      after: Partial<Record<string, string | null>>,
+    ) => {
+      tick += 1;
+      rows.patientRecordVersion.push({
+        id: id('version', `${n}:${key}`, tick),
+        clinicGroupId,
+        patientId,
+        entityType: fieldGroup === 'contact' ? 'patient-contact' : 'insurance-policy',
+        entityId,
+        fieldGroup,
+        after,
+      });
+    };
+
+    // Contacts and insurance draw from generators of their own, one per row, so the values
+    // above stay as they were before these tables existed.
+    const homeClinic = shape.clinics[home];
+    const reach = randomFor(`patient/${n}/contacts`);
+    // Two in ten cannot be reached at all. Whoever has a portal account has a phone number
+    // and an address for messages, so that the portal has something to show.
+    const reachable = Boolean(login) || reach.chance(0.8);
+    const wanted: Record<ContactKind, boolean> = {
+      phone: Boolean(login) || reach.fork('phone').chance(0.85),
+      email: Boolean(login) || reach.fork('email').chance(0.5),
+      address: reach.fork('address').chance(0.6),
+      emergency: reach.fork('emergency').chance(0.35),
+    };
+    // Reachable means by one way at least, and that way is the phone.
+    if (!Object.values(wanted).includes(true)) wanted.phone = true;
+    const addContact = (kind: ContactKind, fields: ContactFields) => {
+      const contactId = id('contact', `${n}:${kind}`);
+      rows.patientContact.push({ id: contactId, clinicGroupId, patientId, kind, ...fields });
+      record('contact', contactId, `contact:${kind}`, fields);
+    };
+    if (homeClinic && reachable) {
+      const { areaCode, city, region, postalCode } = homeClinic;
+      if (wanted.phone) {
+        addContact('phone', { phone: phoneNumber(reach.fork('phone/values'), areaCode) });
+      }
+      if (wanted.email) {
+        // The account's own address for a portal holder, and one as reserved for the others.
+        const given = name.givenName.toLowerCase().replace(/[^a-z]/g, '');
+        addContact('email', {
+          email: login ? emailOf(login, shape) : `${given}.${n}@mail.example.com`,
+        });
+      }
+      if (wanted.address) {
+        const random = reach.fork('address/values');
+        addContact('address', {
+          line1: streetAddress(random),
+          line2: random.chance(0.25) ? `Apt ${random.int(1, 40)}` : null,
+          city,
+          region,
+          postalCode,
+        });
+      }
+      if (wanted.emergency) {
+        const random = reach.fork('emergency/values');
+        const person = personName(random);
+        addContact('emergency', {
+          name: `${person.givenName} ${person.familyName}`,
+          relationship: random.chance(0.8) ? random.pick(RELATIONSHIPS) : null,
+          phone: phoneNumber(random, areaCode),
+        });
+      }
+    }
+
+    // Two in ten have no insurance, six have one policy and two have two: either a
+    // secondary one, or a policy that ended the day before the current one began. Whoever
+    // has a portal account has one policy at least.
+    const cover = randomFor(`patient/${n}/insurance`);
+    const drawn = cover.int(0, 9);
+    let policies = 2;
+    if (drawn < 8) policies = 1;
+    if (drawn < 2 && !login) policies = 0;
+    if (payerIds.length === 0) policies = 0;
+    const addPolicy = (
+      key: 'primary' | 'secondary' | 'earlier',
+      validFrom: Date,
+      validTo: Date | null,
+    ) => {
+      const random = cover.fork(key);
+      const policyId = id('policy', `${n}:${key}`);
+      const fields = {
+        payerId: random.pick(payerIds),
+        memberNumber: `M${random.int(10_000_000, 99_999_999)}`,
+        groupNumber: random.chance(0.5) ? `G${random.int(1000, 9999)}` : null,
+        priority: key === 'secondary' ? ('secondary' as const) : ('primary' as const),
+      };
+      rows.insurancePolicy.push({
+        id: policyId,
+        clinicGroupId,
+        patientId,
+        ...fields,
+        validFrom,
+        validTo,
+      });
+      record('insurance', policyId, `policy:${key}`, {
+        ...fields,
+        validFrom: localDate(validFrom),
+        validTo: validTo && localDate(validTo),
+      });
+    };
+    if (policies > 0) {
+      const since = monthStart(cover.int(2023, 2025), cover.int(0, 11));
+      const changedInsurer = policies === 2 && cover.chance(0.5);
+      if (changedInsurer) {
+        addPolicy('earlier', monthStart(2021, cover.int(0, 11)), dayBefore(since));
+      }
+      addPolicy('primary', since, null);
+      if (policies === 2 && !changedInsurer) {
+        addPolicy('secondary', monthStart(cover.int(2024, 2026), cover.int(0, 8)), null);
+      }
+    }
   }
 
   return rows;

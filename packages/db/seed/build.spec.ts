@@ -48,10 +48,19 @@ describe('the small seed', () => {
     expect(changed.patient.map((patient) => patient.recordNumber)).not.toEqual(
       all[0]?.patient.map((patient) => patient.recordNumber),
     );
-    // Whether a patient is also known at a second clinic is drawn, so those rows come and go.
-    const { patientClinic: _drawn, ...kept } = ids(changed);
-    const { patientClinic: _before, ...before } = ids(all[0] as Rows);
-    expect(kept).toEqual(before);
+    // Whether a patient is also known at a second clinic, can be reached or is insured is
+    // drawn, so those rows and their history entries come and go.
+    const settled = ({
+      patientClinic: _clinics,
+      patientContact: _contacts,
+      insurancePolicy: _policies,
+      patientRecordVersion: versions,
+      ...rest
+    }: ReturnType<typeof ids>) => ({
+      ...rest,
+      registered: versions?.filter((version) => version.entityId === version.patientId),
+    });
+    expect(settled(ids(changed))).toEqual(settled(ids(all[0] as Rows)));
   });
 
   it('makes everyone with a portal account an adult', () => {
@@ -103,7 +112,9 @@ describe('the small seed', () => {
   });
 
   it('writes the first history entries of every patient', () => {
-    const versions = every('patientRecordVersion');
+    const versions = every('patientRecordVersion').filter(
+      (version) => version.entityType === 'patient',
+    );
 
     expect(versions).toHaveLength(60);
     for (const patient of every('patient')) {
@@ -140,6 +151,9 @@ describe('the small seed', () => {
         rows.staffAssignment,
         rows.patient,
         rows.patientClinic,
+        rows.patientContact,
+        rows.payer,
+        rows.insurancePolicy,
         rows.patientRecordVersion,
       ].flat();
 
@@ -153,6 +167,9 @@ describe('the small seed', () => {
       ...every('account'),
       ...every('staffMember'),
       ...every('patient'),
+      ...every('patientContact'),
+      ...every('payer'),
+      ...every('insurancePolicy'),
       ...every('patientRecordVersion'),
     ].map((row) => row.id);
     const numbers = every('patient').map((patient) => patient.recordNumber);
@@ -167,5 +184,99 @@ describe('the small seed', () => {
     for (const { email } of every('account'))
       expect(email).toMatch(/^[a-z.-]+@[a-z-]+\.example\.com$/);
     for (const { phone } of every('clinic')) expect(phone).toMatch(/^\+1\d{3}55501\d{2}$/);
+    for (const { phone, email } of every('patientContact')) {
+      if (phone) expect(phone).toMatch(/^\+1\d{3}55501\d{2}$/);
+      if (email) expect(email).toMatch(/^[a-z.0-9-]+@[a-z.-]+\.example\.com$/);
+    }
+  });
+
+  it('gives each clinic group four or five payers of its own', () => {
+    expect(all.map((rows) => rows.payer.length)).toEqual([5, 4, 0]);
+    const codes = every('payer').map((payer) => payer.code);
+    expect(new Set(codes).size).toBe(9);
+  });
+
+  it('lets most patients be reached, with one contact of a kind at most', () => {
+    const contacts = every('patientContact');
+    const reached = new Set(contacts.map((contact) => contact.patientId));
+    const perKind = contacts.map((contact) => `${contact.patientId} ${contact.kind}`);
+
+    expect(reached.size).toBeGreaterThan(15);
+    expect(reached.size).toBeLessThan(30);
+    expect(new Set(perKind).size).toBe(perKind.length);
+    for (const kind of ['phone', 'email', 'address', 'emergency']) {
+      expect(contacts.some((contact) => contact.kind === kind)).toBe(true);
+    }
+    for (const contact of contacts.filter(({ kind }) => kind === 'address')) {
+      expect(contact).toMatchObject({
+        line1: expect.any(String),
+        city: expect.any(String),
+        region: expect.any(String),
+        postalCode: expect.any(String),
+      });
+    }
+  });
+
+  it('insures most patients with one or two policies, and leaves a few without', () => {
+    const policies = every('insurancePolicy');
+    const perPatient = every('patient').map(
+      (patient) => policies.filter((policy) => policy.patientId === patient.id).length,
+    );
+
+    expect(Math.max(...perPatient)).toBe(2);
+    expect(perPatient.filter((count) => count === 0).length).toBeGreaterThanOrEqual(1);
+    expect(perPatient.filter((count) => count === 0).length).toBeLessThan(15);
+    for (const rows of all) {
+      const payers = new Set(rows.payer.map((payer) => payer.id));
+      expect(rows.insurancePolicy.every((policy) => payers.has(policy.payerId))).toBe(true);
+    }
+  });
+
+  it('never lets two policies of one priority cover the same day', () => {
+    const policies = every('insurancePolicy');
+    const end = (policy: (typeof policies)[number]) =>
+      policy.validTo ? new Date(policy.validTo).getTime() : Infinity;
+    const start = (policy: (typeof policies)[number]) => new Date(policy.validFrom).getTime();
+
+    for (const policy of policies) {
+      expect(end(policy)).toBeGreaterThanOrEqual(start(policy));
+      const clashing = policies.filter(
+        (other) =>
+          other.id !== policy.id &&
+          other.patientId === policy.patientId &&
+          other.priority === policy.priority &&
+          start(other) <= end(policy) &&
+          start(policy) <= end(other),
+      );
+      expect(clashing).toEqual([]);
+    }
+  });
+
+  it('gives whoever has a portal account a phone number, an address for messages and a policy', () => {
+    for (const patient of every('patient').filter(({ accountId }) => accountId)) {
+      const kinds = every('patientContact')
+        .filter((contact) => contact.patientId === patient.id)
+        .map((contact) => contact.kind);
+      expect(kinds).toEqual(expect.arrayContaining(['phone', 'email']));
+      expect(every('insurancePolicy').some((policy) => policy.patientId === patient.id)).toBe(true);
+    }
+  });
+
+  it('writes a history entry for every contact and policy, after the first two', () => {
+    const versions = every('patientRecordVersion');
+    for (const row of [...every('patientContact'), ...every('insurancePolicy')]) {
+      const entries = versions.filter((version) => version.entityId === row.id);
+      const registered = versions.find((version) => version.entityId === row.patientId);
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({
+        patientId: row.patientId,
+        fieldGroup: 'kind' in row ? 'contact' : 'insurance',
+        entityType: 'kind' in row ? 'patient-contact' : 'insurance-policy',
+      });
+      // History is read in ID order.
+      expect((entries[0]?.id ?? '') > (registered?.id ?? '')).toBe(true);
+    }
+    const dated = versions.find((version) => version.fieldGroup === 'insurance');
+    expect(dated?.after).toMatchObject({ validFrom: expect.stringMatching(/^\d{4}-\d\d-01$/) });
   });
 });
