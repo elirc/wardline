@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import type { PatientRecordChange, PatientSex } from '@wardline/contracts';
+import type { PatientContactKind, PatientRecordChange, PatientSex } from '@wardline/contracts';
 import { formatAtClinic } from '@wardline/time';
 import { Button, EmptyState, ErrorNotice, Loading, Notice, PageHeader } from '@wardline/ui';
 import { Link, useParams } from 'react-router';
@@ -15,6 +15,14 @@ const FIELDS: Record<string, [label: string, show?: (value: string) => string]> 
   dateOfBirth: ['Date of birth', formatDate],
   sex: ['Sex', (value) => SEX_LABELS[value as PatientSex] ?? value],
   language: ['Preferred language', languageName],
+};
+
+/** Which contact a change was to. The record holds one of each kind. */
+const CONTACTS: Record<PatientContactKind, string> = {
+  phone: 'phone',
+  email: 'email',
+  address: 'address',
+  emergency: 'emergency contact',
 };
 
 function valueOf(name: string, values: Record<string, unknown> | null): string {
@@ -85,7 +93,10 @@ export function PatientHistoryPage() {
               <tr key={change.id}>
                 <td>{formatAtClinic(new Date(change.changedAt), zone)}</td>
                 <td>{who(change.changedBy)}</td>
-                <td>{GROUP_LABELS[change.fieldGroup]}</td>
+                <td>
+                  {GROUP_LABELS[change.fieldGroup]}
+                  {change.contactKind && `: ${CONTACTS[change.contactKind]}`}
+                </td>
                 <td>
                   {describe(change).map((line) => (
                     <div key={line}>{line}</div>
