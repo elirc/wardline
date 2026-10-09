@@ -3,8 +3,10 @@
 Status: accepted.
 
 This page is the specification. The code holds the same table in `packages/permissions`, and
-a test reads the tables below and fails if the two differ. A second test calls the API as
-each role. Change this page and the code in the same pull request.
+a test reads the tables below and fails if the two differ. A second test,
+`apps/api/test/permissions/routes.spec.ts`, lists every route with the permission it needs,
+fails when the server has a route that the list does not, and calls each route as each role.
+Change this page and the code in the same pull request, and add a new route to that list.
 
 ## Roles
 
