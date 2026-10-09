@@ -63,6 +63,8 @@ their names in `withheld`.
   the group for three roles so that the front desk does not register someone twice, and so
   that a clinician can find a patient before using break-glass.
 - `patient.history:read` shows past versions, limited to the field groups the person may read.
+- Whoever holds `patient.insurance:read` can list the payers of the clinic group, which a
+  policy names. The list has names and codes only, and nothing about a patient.
 
 ## Visits and notes
 
