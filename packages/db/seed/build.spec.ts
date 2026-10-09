@@ -63,6 +63,33 @@ describe('the small seed', () => {
     expect(settled(ids(changed))).toEqual(settled(ids(all[0] as Rows)));
   });
 
+  it('keeps the ID of a history entry whatever else the patient has', () => {
+    const [north] = SMALL.groups;
+    if (!north) throw new Error('The small seed has no groups');
+    // Other chances for every row: patients gain and lose contacts and policies.
+    const changed = buildGroup(north, SMALL.seed, 'a-hash', (key) => {
+      const random = createRandom(`${SMALL.seed}/${north.slug}/${key}`);
+      random.int(0, 9);
+      return random;
+    });
+    const entryOf = (rows: Rows) =>
+      new Map(rows.patientRecordVersion.map((version) => [version.entityId, version.id]));
+    const before = entryOf(all[0] as Rows);
+    const after = entryOf(changed);
+    const inBoth = [...before.keys()].filter((entityId) => after.has(entityId));
+    const contacts = (rows: Rows) => rows.patientContact.map((contact) => contact.id).join();
+
+    // The patients do have other contacts now, and some rows are in both builds.
+    expect(contacts(changed)).not.toBe(contacts(all[0] as Rows));
+    expect(inBoth.length).toBeGreaterThan(north.patients);
+    for (const entityId of inBoth) expect(after.get(entityId)).toBe(before.get(entityId));
+
+    // Written out, for the same reason as the IDs above: the first patient's phone number.
+    const phone = all[0]?.patientContact.find((contact) => contact.kind === 'phone');
+    expect(phone?.patientId).toBe(all[0]?.patient[0]?.id);
+    expect(before.get(phone?.id ?? '')).toMatch(/^019b76da-a802-7/);
+  });
+
   it('makes everyone with a portal account an adult', () => {
     for (const patient of every('patient').filter(({ accountId }) => accountId)) {
       expect(new Date(patient.dateOfBirth).getUTCFullYear()).toBeLessThanOrEqual(2005);

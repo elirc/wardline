@@ -56,6 +56,22 @@ type ContactFields = Partial<
     string | null
   >
 >;
+/**
+ * Where each later entry sits in a patient's history, after the two that registering writes
+ * (0 and 1). The number becomes part of the entry's ID, so it is fixed for each key and never
+ * counted: an entry keeps its ID whatever else the patient has. A new key takes the next
+ * free number, and none is ever reused.
+ */
+const HISTORY_TICK = {
+  'contact:phone': 2,
+  'contact:email': 3,
+  'contact:address': 4,
+  'contact:emergency': 5,
+  'policy:earlier': 6,
+  'policy:primary': 7,
+  'policy:secondary': 8,
+} as const;
+
 const RELATIONSHIPS = ['spouse', 'parent', 'child', 'sibling', 'friend', 'neighbour'] as const;
 const localDate = (date: Date) => date.toISOString().slice(0, 10);
 /** The first day of a month, at midnight UTC. Cover starts and ends with a month. */
@@ -210,18 +226,16 @@ export function buildGroup(
       },
     );
 
-    // Later entries of the history, in the order they are pushed. An edit through the API
-    // writes the same entry: the fields of the new row, under its field group.
-    let tick = 1;
+    // Later entries of the history. An edit through the API writes the same entry: the
+    // fields of the new row, under its field group.
     const record = (
       fieldGroup: 'contact' | 'insurance',
       entityId: string,
-      key: string,
+      key: keyof typeof HISTORY_TICK,
       after: Partial<Record<string, string | null>>,
     ) => {
-      tick += 1;
       rows.patientRecordVersion.push({
-        id: id('version', `${n}:${key}`, tick),
+        id: id('version', `${n}:${key}`, HISTORY_TICK[key]),
         clinicGroupId,
         patientId,
         entityType: fieldGroup === 'contact' ? 'patient-contact' : 'insurance-policy',
