@@ -369,6 +369,8 @@ describe('the history of a patient', () => {
   const change = (id: string, more: Partial<PatientRecordChange>): PatientRecordChange => ({
     id,
     fieldGroup: 'identity',
+    entityType: 'patient',
+    entityId: 'p-1',
     changedAt: '2026-10-06T14:30:00.000Z',
     changedBy: dana.me.accountId,
     before: null,
@@ -387,6 +389,13 @@ describe('the history of a patient', () => {
         after: { sex: 'female', language: 'es' },
       }),
       change('h-1', { changedBy: null, after: { dateOfBirth: '1984-03-09' } }),
+      change('h-0', {
+        fieldGroup: 'contact',
+        entityType: 'patient-contact',
+        entityId: 'c-1',
+        contactKind: 'emergency',
+        after: { phone: '555-0142' },
+      }),
     ];
     start('/patients/p-1', {
       ...register().routes,
@@ -394,7 +403,8 @@ describe('the history of a patient', () => {
     });
     await userEvent.click(await screen.findByRole('link', { name: 'History of changes' }));
 
-    const [, first, second, third] = await screen.findAllByRole('row');
+    const [, first, second, third, fourth] = await screen.findAllByRole('row');
+    expect(fourth).toHaveTextContent('Contact details: emergency contact');
     // Harbour Street is in Halifax, three hours behind UTC in October.
     expect(first).toHaveTextContent('Oct 6, 2026, 11:30 AM');
     expect(first).toHaveTextContent('You');
