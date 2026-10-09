@@ -9,7 +9,7 @@ import type {
 import type { Db, Prisma } from '@wardline/db';
 import { grantFor, STAFF_ROLES, type ClinicRole, type Grant } from '@wardline/permissions';
 import { addDays, localDateAt, type LocalDate } from '@wardline/time';
-import { AuditService } from '../../platform/audit';
+import { AuditService, type AuditDetails } from '../../platform/audit';
 import type { TenantContext } from '../../platform/context';
 import { decodeCursor, toPage } from '../../platform/cursor';
 import { Database } from '../../platform/database';
@@ -42,6 +42,16 @@ const managing = (resourceId?: string, clinicId?: string): Refused['entry'] => (
   resourceId,
   clinicId,
 });
+
+/** One role, given or taken at one clinic. The audit log gets an entry for each. */
+interface RoleChange {
+  change: 'given' | 'taken';
+  role: AssignmentRow['role'];
+  clinicId: string;
+}
+
+const taken = (rows: readonly AssignmentRow[]): RoleChange[] =>
+  rows.map(({ role, clinicId }) => ({ change: 'taken', role, clinicId }));
 
 @Injectable()
 export class StaffService {
@@ -134,7 +144,15 @@ export class StaffService {
               })),
             ),
           });
-          await this.rolesChanged(ctx, tx, member.id, clinicIds);
+          await this.changed(ctx, tx, member.id, { change: 'invited' });
+          await this.rolesChanged(
+            ctx,
+            tx,
+            member.id,
+            input.assignments.flatMap(({ clinicId, roles }) =>
+              [...new Set(roles)].map((role) => ({ change: 'given' as const, role, clinicId })),
+            ),
+          );
           await this.identity.sendPasswordLink(ctx, tx, accountId);
           return this.presentOne(ctx, tx, await this.load(tx, member.id), clinics);
         }),
@@ -166,7 +184,7 @@ export class StaffService {
         this.requireClinics(clinics, manage, named, member.id);
         if (member.status === 'left') throw conflict('staff-left');
 
-        const changed: string[] = [];
+        const changes: RoleChange[] = [];
         for (const { clinicId, roles } of input.assignments) {
           const clinic = clinics.get(clinicId)!;
           const wanted = new Set(roles);
@@ -195,9 +213,10 @@ export class StaffService {
               });
             }
           }
-          if (ending.length + granting.length > 0) changed.push(clinicId);
+          changes.push(...taken(ending));
+          changes.push(...granting.map((role) => ({ change: 'given' as const, role, clinicId })));
         }
-        await this.rolesChanged(ctx, tx, member.id, changed);
+        await this.rolesChanged(ctx, tx, member.id, changes);
         return this.presentOne(ctx, tx, await this.load(tx, member.id), clinics);
       }),
     );
@@ -238,14 +257,11 @@ export class StaffService {
         for (const clinicId of clinicIds) {
           const rows = open.filter((row) => row.clinicId === clinicId);
           await this.end(tx, clinics.get(clinicId)!, rows);
-          await this.outbox.publish(ctx, tx, 'staff.assignment-changed', {
-            staffMemberId: member.id,
-            clinicId,
-          });
         }
+        await this.rolesChanged(ctx, tx, member.id, taken(open));
         await tx.staffMember.update({ where: { id: member.id }, data: { status: 'left' } });
         await this.identity.closeAccount(ctx, tx, member.accountId);
-        await this.audit.record(ctx, tx, managing(member.id));
+        await this.changed(ctx, tx, member.id, { change: 'left' });
       }),
     );
   }
@@ -335,16 +351,33 @@ export class StaffService {
     });
   }
 
+  /** Tells each clinic's listeners once, and the audit log once for every role. */
   private async rolesChanged(
     ctx: TenantContext,
     tx: Db,
     staffMemberId: string,
-    clinicIds: readonly string[],
+    changes: readonly RoleChange[],
   ) {
-    for (const clinicId of clinicIds) {
+    for (const clinicId of new Set(changes.map((change) => change.clinicId))) {
       await this.outbox.publish(ctx, tx, 'staff.assignment-changed', { staffMemberId, clinicId });
-      await this.audit.record(ctx, tx, managing(staffMemberId, clinicId));
     }
+    for (const change of changes) await this.changed(ctx, tx, staffMemberId, change);
+  }
+
+  /** The audit entry for a change that was made, with what the change was. */
+  private async changed(
+    ctx: TenantContext,
+    tx: Db,
+    staffMemberId: string,
+    detail: AuditDetails['staff:manage'],
+  ) {
+    await this.audit.record(ctx, tx, {
+      action: 'staff:manage',
+      resourceType: STAFF,
+      resourceId: staffMemberId,
+      ...('clinicId' in detail && { clinicId: detail.clinicId }),
+      detail,
+    });
   }
 
   /** People as this caller may see them: roles at clinics in reach, and nothing else. */
