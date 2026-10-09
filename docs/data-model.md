@@ -228,8 +228,10 @@ A patient's balance is always summed from statements and payments, never stored.
 - `break_glass_grants`: account, patient, `reason_code`, `reason_text`, `granted_at`,
   `expires_at`, `reviewed_by`, `review_outcome`.
 - `audit_events`: who, role, clinic, patient, `action`, `resource_type`, `resource_id`,
-  `field_groups`, `break_glass_grant_id`, `outcome`, `request_id`, `occurred_at`. It holds the
-  names of fields and never their values. Partitioned by month, and the application's
+  `field_groups`, `break_glass_grant_id`, `outcome`, `request_id`, `occurred_at`, `detail`. It
+  holds the names of fields and never their values. `detail` is a small, flat object of codes
+  and IDs for the few actions that need it, such as `{ change: 'given', role, clinicId }`.
+  Partitioned by month, and the application's
   database role can only insert and select.
 - `message_threads`, `messages`: between one patient and a clinic's care team.
 - `notifications`: in-app. `message_deliveries`: email and SMS attempts.
