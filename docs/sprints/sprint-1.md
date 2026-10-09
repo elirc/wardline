@@ -39,8 +39,7 @@ WL-17 was not in the plan. The audit log could say that someone changed a role, 
 - **Reviews found more than tests did.** Two examples: failed sign-ins arriving together could get past the
   lockout, and on a shared computer one person could see data that the browser kept from another.
 - **One file blocked everybody.** Each pull request adds to the decisions log, so each merge put the others
-  in conflict, and GitHub starts no checks on a conflicting branch. Numbers now come in blocks, and a script
-  merges the log.
+  in conflict, and GitHub starts no checks on a conflicting branch. Numbers now come in blocks.
 - **Two green pull requests can break each other.** #19 made a field required, and #24 had test data
   without it. Checks run again after the last rebase, and that is what caught it.
 - **Approved work should not wait.** Some of sprint 2 was built early, and holding it back blocked booking.
