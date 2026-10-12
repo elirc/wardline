@@ -1,4 +1,5 @@
 import type { Me, PatientRecord, PatientRecordChange, PatientSummary } from '@wardline/contracts';
+import { focusManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
@@ -45,6 +46,7 @@ const billing: Person = {
 /** One patient as the API keeps her: edits need the current version, and add one to it. */
 function register(start: PatientRecord = ANA) {
   let record = start;
+  let readable = true;
   const change =
     (group: 'identity' | 'demographics'): Route =>
     (_who, { version, ...fields }) => {
@@ -55,18 +57,28 @@ function register(start: PatientRecord = ANA) {
     };
   return {
     /** Somebody at another desk saves a change. */
-    changeElsewhere(identity: Partial<NonNullable<PatientRecord['identity']>>) {
+    changeElsewhere(
+      identity: Partial<NonNullable<PatientRecord['identity']>>,
+      demographics: Partial<NonNullable<PatientRecord['demographics']>> = {},
+    ) {
       record = {
         ...record,
         version: record.version + 1,
         identity: { ...record.identity!, ...identity },
+        demographics: { ...record.demographics!, ...demographics },
       };
+    },
+    /** Whether the record can be read. Saving is not affected. */
+    setReadable(value: boolean) {
+      readable = value;
     },
     routes: {
       'GET /api/v1/patients/p-1': (who: Me) =>
-        who.permissions.includes('patient.demographics:read')
-          ? record
-          : { ...record, demographics: undefined, withheld: ['demographics', 'allergies'] },
+        !readable
+          ? refuse(403, 'forbidden')
+          : who.permissions.includes('patient.demographics:read')
+            ? record
+            : { ...record, demographics: undefined, withheld: ['demographics', 'allergies'] },
       'PATCH /api/v1/patients/p-1/identity': change('identity'),
       'PATCH /api/v1/patients/p-1/demographics': change('demographics'),
     } satisfies Record<string, Route>,
@@ -446,5 +458,279 @@ describe('the history of a patient', () => {
     open('/patients/p-1');
     await screen.findByRole('heading', { name: 'Ana Synthetic', level: 1 });
     expect(screen.queryByRole('link', { name: 'History of changes' })).toBeNull();
+  });
+});
+
+describe('when a request is slow or fails', () => {
+  const SEARCH = 'POST /api/v1/patients/search';
+  const REGISTER = 'POST /api/v1/patients';
+  const IDENTITY = 'PATCH /api/v1/patients/p-1/identity';
+  const HISTORY = 'GET /api/v1/patients/p-1/history';
+  const OFFLINE = 'We could not reach the server';
+
+  /** Opens a screen whose answers wait until the function this returns is called. */
+  function startSlowly(path: string, routes: Record<string, Route>) {
+    const system = clinicSystem([dana, billing], routes);
+    system.signedIn(dana);
+    const release = system.hold();
+    open(path);
+    return { system, release };
+  }
+  async function retype(label: string, text: string) {
+    const field = await screen.findByLabelText(label);
+    await userEvent.clear(field);
+    await userEvent.type(field, text);
+    return field;
+  }
+  const save = () => userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  it('says that the record is loading, and then shows it', async () => {
+    const { release } = startSlowly('/patients/p-1', register().routes);
+    expect(await screen.findByText('Loading…')).toBeVisible();
+    expect(screen.queryByText('Ana Synthetic')).toBeNull();
+    release();
+    expect(await screen.findByRole('heading', { name: 'Ana Synthetic', level: 1 })).toBeVisible();
+  });
+
+  it('says that the record could not be opened, and tries again when asked', async () => {
+    const patient = register();
+    patient.setReadable(false);
+    start('/patients/p-1', patient.routes);
+    const notice = await screen.findByRole('alert');
+    patient.setReadable(true);
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Ana Synthetic', level: 1 })).toBeVisible();
+  });
+
+  it('does not read a record again because the window got the focus back', async () => {
+    const { system } = start('/patients/p-1', register().routes);
+    await screen.findByRole('heading', { name: 'Ana Synthetic', level: 1 });
+    const reads = () => system.requests.filter(({ call }) => call.includes('/patients/')).length;
+    expect(reads()).toBe(1);
+    // A minute later, when the record on the screen counts as old.
+    const later = Date.now() + 60_000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(later);
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(reads()).toBe(1);
+    } finally {
+      clock.mockRestore();
+      focusManager.setFocused(undefined);
+    }
+  });
+
+  it('says that it is searching, and offers another try when the search fails', async () => {
+    let works = false;
+    const system = clinicSystem([dana, billing], {
+      [SEARCH]: () =>
+        works
+          ? { items: [summary('p-1', 'Ana Synthetic')], nextCursor: null }
+          : refuse(403, 'forbidden'),
+    });
+    system.signedIn(dana);
+    open('/patients');
+    await userEvent.type(await screen.findByLabelText('Name'), 'synthetic');
+    const release = system.hold();
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByText('Searching…')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Search' })).toHaveAttribute('aria-disabled', 'true');
+    release();
+
+    const notice = await screen.findByRole('alert');
+    expect(screen.queryByText('No patients found')).toBeNull();
+    // What was typed is still there.
+    expect(screen.getByLabelText('Name')).toHaveValue('synthetic');
+    works = true;
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('row', { name: /Ana Synthetic/ })).toBeVisible();
+  });
+
+  it('keeps the registration form when the server cannot be reached', async () => {
+    const { system } = start('/patients/new', { [REGISTER]: () => ANA, ...register().routes });
+    await userEvent.type(await screen.findByLabelText('Given name'), 'Ana');
+    await userEvent.type(screen.getByLabelText('Family name'), 'Synthetic');
+    await userEvent.type(screen.getByLabelText('Date of birth'), '1984-03-09');
+    await userEvent.selectOptions(screen.getByLabelText('Sex'), 'Female');
+    await userEvent.selectOptions(screen.getByLabelText('Preferred language'), 'Spanish');
+    system.setReachable(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(OFFLINE);
+    expect(screen.getByLabelText('Given name')).toHaveValue('Ana');
+    expect(screen.getByLabelText('Date of birth')).toHaveValue('1984-03-09');
+
+    system.setReachable(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(await screen.findByRole('heading', { name: 'Ana Synthetic', level: 1 })).toBeVisible();
+  });
+
+  describe('at the possible-duplicate step', () => {
+    async function reach(ids: string[], search: Route) {
+      const result = start('/patients/new', {
+        [REGISTER]: () => refuse(409, 'possible-duplicate', { patientIds: ids }),
+        [SEARCH]: search,
+      });
+      await userEvent.type(await screen.findByLabelText('Given name'), 'Ben');
+      await userEvent.type(screen.getByLabelText('Family name'), 'Synthetic');
+      await userEvent.type(screen.getByLabelText('Date of birth'), '1984-03-09');
+      await userEvent.selectOptions(screen.getByLabelText('Sex'), 'Male');
+      await userEvent.selectOptions(screen.getByLabelText('Preferred language'), 'English');
+      await userEvent.click(screen.getByRole('button', { name: 'Register' }));
+      await screen.findByRole('heading', { name: 'This patient may already be registered' });
+      return result;
+    }
+
+    it('says how many matches it cannot show beside those it can', async () => {
+      await reach(['p-7', 'p-9', 'p-10'], () => ({
+        items: [summary('p-7', 'Ben Synthetic')],
+        nextCursor: null,
+      }));
+      const known = await screen.findByRole('list', { name: 'Already registered' });
+      expect(within(known).getAllByRole('listitem')).toHaveLength(1);
+      expect(
+        screen.getByText(/^A further 2 possible matches cannot be shown here\./),
+      ).toBeVisible();
+    });
+
+    it('says so when it can show none of them', async () => {
+      await reach(['p-9'], () => ({ items: [], nextCursor: null }));
+      expect(await screen.findByText(/^1 possible match cannot be shown here\./)).toBeVisible();
+      expect(screen.queryByRole('list', { name: 'Already registered' })).toBeNull();
+    });
+
+    it('offers another try when the matches cannot be looked up', async () => {
+      let works = false;
+      await reach(['p-7'], () =>
+        works
+          ? { items: [summary('p-7', 'Ben Synthetic')], nextCursor: null }
+          : refuse(403, 'forbidden'),
+      );
+      const notice = await screen.findByRole('alert');
+      // Nothing claims that every match is on the screen.
+      expect(screen.queryByText(/cannot be shown here/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Go back to the form' })).toBeVisible();
+      works = true;
+      await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByRole('list', { name: 'Already registered' })).toBeVisible();
+    });
+  });
+
+  it('shows that a save is under way, and sends it once', async () => {
+    const { system } = start('/patients/p-1/edit/identity', register().routes);
+    await retype('Given name', 'Anna');
+    const release = system.hold();
+    await save();
+    const button = screen.getByRole('button', { name: 'Save' });
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(button);
+    release();
+    expect(await screen.findByRole('heading', { name: 'Anna Synthetic', level: 1 })).toBeVisible();
+    expect(system.sentTo(IDENTITY)).toHaveLength(1);
+  });
+
+  it('keeps what was typed when a save does not reach the server', async () => {
+    const { system } = start('/patients/p-1/edit/identity', register().routes);
+    const given = await retype('Given name', 'Anna');
+    system.setReachable(false);
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(OFFLINE);
+    expect(given).toHaveValue('Anna');
+
+    system.setReachable(true);
+    await save();
+    expect(await screen.findByRole('heading', { name: 'Anna Synthetic', level: 1 })).toBeVisible();
+  });
+
+  it('says that nothing is saved when the record cannot be read again after an outdated save', async () => {
+    const patient = register();
+    const { system } = start('/patients/p-1/edit/identity', patient.routes);
+    const given = await retype('Given name', 'Anna');
+    patient.changeElsewhere({ familyName: 'Sample' });
+    patient.setReadable(false);
+    await save();
+    expect(await screen.findByText(/Your changes are not saved yet/)).toBeVisible();
+    expect(screen.getByText(/The record could not be read again/)).toBeVisible();
+    expect(screen.queryByRole('list', { name: 'Changed by somebody else' })).toBeNull();
+    expect(given).toHaveValue('Anna');
+    expect(screen.getByLabelText('Family name')).toHaveValue('Synthetic');
+
+    // The next save asks again with the version the person saw, and reads again.
+    patient.setReadable(true);
+    await save();
+    expect(await screen.findByRole('list', { name: 'Changed by somebody else' })).toHaveTextContent(
+      'Family name is now “Sample”',
+    );
+    expect(screen.queryByText(/The record could not be read again/)).toBeNull();
+    await save();
+    expect(await screen.findByRole('heading', { name: 'Anna Sample', level: 1 })).toBeVisible();
+    expect(system.sentTo(IDENTITY).map((sent) => (sent as { version: number }).version)).toEqual([
+      3, 3, 4,
+    ]);
+  });
+
+  it('says that another part of the record changed, when no field on the form did', async () => {
+    const patient = register();
+    start('/patients/p-1/edit/identity', patient.routes);
+    await retype('Given name', 'Anna');
+    patient.changeElsewhere({}, { sex: 'male' });
+    await save();
+    expect(await screen.findByText(/They changed another part of the record/)).toBeVisible();
+    expect(screen.getByText(/Your changes are not saved yet/)).toBeVisible();
+    expect(screen.queryByRole('list', { name: 'Changed by somebody else' })).toBeNull();
+    await save();
+    expect(await screen.findByRole('heading', { name: 'Anna Synthetic', level: 1 })).toBeVisible();
+  });
+
+  it('words the other person’s values as the patient page does', async () => {
+    const patient = register();
+    start('/patients/p-1/edit/identity', patient.routes);
+    await retype('Given name', 'Anna');
+    patient.changeElsewhere({ dateOfBirth: '1985-02-02', preferredName: 'Annie' });
+    await save();
+    const others = await screen.findByRole('list', { name: 'Changed by somebody else' });
+    expect(others).toHaveTextContent('Date of birth is now 2 February 1985');
+    expect(others).toHaveTextContent('Preferred name is now “Annie”');
+  });
+
+  it('words sex and language too', async () => {
+    const patient = register();
+    start('/patients/p-1/edit/demographics', patient.routes);
+    await userEvent.selectOptions(await screen.findByLabelText('Sex'), 'Unknown');
+    patient.changeElsewhere({}, { language: 'en' });
+    await save();
+    expect(await screen.findByRole('list', { name: 'Changed by somebody else' })).toHaveTextContent(
+      'Preferred language is now English',
+    );
+  });
+
+  it('leaves a field that both people changed as this person typed it, and names the other value', async () => {
+    const patient = register();
+    const { system } = start('/patients/p-1/edit/identity', patient.routes);
+    const given = await retype('Given name', 'Anna');
+    patient.changeElsewhere({ givenName: 'Anne' });
+    await save();
+    expect(await screen.findByRole('list', { name: 'Changed by somebody else' })).toHaveTextContent(
+      'Given name is now “Anne”',
+    );
+    expect(given).toHaveValue('Anna');
+    await save();
+    expect(await screen.findByRole('heading', { name: 'Anna Synthetic', level: 1 })).toBeVisible();
+    expect(system.sentTo(IDENTITY)[1]).toEqual({ version: 4, givenName: 'Anna' });
+  });
+
+  it('says that the history is loading, and offers another try when it fails', async () => {
+    let works = false;
+    const { release } = startSlowly('/patients/p-1/history', {
+      [HISTORY]: () =>
+        works ? { items: [], nextCursor: null, withheld: [] } : refuse(403, 'forbidden'),
+    });
+    expect(await screen.findByText('Loading…')).toBeVisible();
+    release();
+    const notice = await screen.findByRole('alert');
+    expect(screen.queryByText('No changes to show')).toBeNull();
+    works = true;
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'No changes to show' })).toBeVisible();
   });
 });
