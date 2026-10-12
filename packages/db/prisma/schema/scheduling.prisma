@@ -1,0 +1,84 @@
+/// A staff member who can be booked.
+model Provider {
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String   @map("clinic_group_id") @db.Uuid
+  staffMemberId String   @map("staff_member_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  staffMember  StaffMember             @relation(fields: [clinicGroupId, staffMemberId], references: [clinicGroupId, id], onDelete: Restrict)
+  availability ProviderAvailability[]
+  exceptions   AvailabilityException[]
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, staffMemberId])
+  @@map("providers")
+}
+
+/// Hours a provider works at one clinic every week, on that clinic's clocks. See ADR 5.
+model ProviderAvailability {
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String    @map("clinic_group_id") @db.Uuid
+  providerId    String    @map("provider_id") @db.Uuid
+  clinicId      String    @map("clinic_id") @db.Uuid
+  /// 1 is Monday and 7 is Sunday.
+  weekday       Int       @db.SmallInt
+  startsLocal   DateTime  @map("starts_local") @db.Time(0)
+  endsLocal     DateTime  @map("ends_local") @db.Time(0)
+  /// How many patients one slot takes.
+  capacity      Int       @default(1)
+  validFrom     DateTime  @map("valid_from") @db.Date
+  /// The last day the block applies. Empty while it is open-ended.
+  validTo       DateTime? @map("valid_to") @db.Date
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  provider Provider @relation(fields: [clinicGroupId, providerId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic   Clinic   @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@index([clinicGroupId, providerId, clinicId, weekday])
+  @@index([clinicGroupId, clinicId, weekday])
+  @@map("provider_availability")
+}
+
+/// A stretch of time when a provider is away from a clinic, whatever their weekly hours say.
+model AvailabilityException {
+  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId      String    @map("clinic_group_id") @db.Uuid
+  providerId         String    @map("provider_id") @db.Uuid
+  clinicId           String    @map("clinic_id") @db.Uuid
+  startsAt           DateTime  @map("starts_at") @db.Timestamptz(3)
+  endsAt             DateTime  @map("ends_at") @db.Timestamptz(3)
+  reason             String
+  /// Empty when a job made it.
+  createdByAccountId String?   @map("created_by_account_id") @db.Uuid
+  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  provider Provider @relation(fields: [clinicGroupId, providerId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic   Clinic   @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@index([clinicGroupId, providerId, endsAt])
+  @@map("availability_exceptions")
+}
+
+/// What an appointment is for, and how long it takes. One list per clinic group.
+model AppointmentType {
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId   String    @map("clinic_group_id") @db.Uuid
+  /// Unique among the group's types that are not deleted, whatever the case. The database checks it.
+  name            String
+  minutes         Int
+  /// Whether patients can book it themselves in the portal.
+  patientBookable Boolean   @default(false) @map("patient_bookable")
+  version         Int       @default(1)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  clinicGroup ClinicGroup @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, id])
+  @@map("appointment_types")
+}
