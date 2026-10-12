@@ -37,3 +37,43 @@ model AuditEvent {
   @@index([clinicGroupId, actorAccountId, occurredAt(sort: Desc)])
   @@map("audit_events")
 }
+
+enum ConsentKind {
+  treatment
+  /// Opens the record to physicians and nurses of every clinic in the group.
+  group_sharing
+  email
+  sms
+
+  @@map("consent_kind")
+}
+
+enum ConsentStatus {
+  given
+  withdrawn
+
+  @@map("consent_status")
+}
+
+/// One statement by a patient about one kind of consent. Rows are only ever added: a change
+/// of mind is a new row. The newest `effectiveAt` that has passed counts, and of two rows with
+/// the same moment the one added last.
+model Consent {
+  // uuidv7, so that of two rows with the same `effectiveAt` the higher ID was added last.
+  id            String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String        @map("clinic_group_id") @db.Uuid
+  patientId     String        @map("patient_id") @db.Uuid
+  kind          ConsentKind
+  status        ConsentStatus
+  /// May lie in the past, for a form signed earlier, or in the future.
+  effectiveAt   DateTime      @map("effective_at") @db.Timestamptz(3)
+  note          String?
+  /// The account that recorded it. Empty when the system did.
+  recordedBy    String?       @map("recorded_by") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@index([clinicGroupId, patientId, kind, effectiveAt(sort: Desc), id(sort: Desc)])
+  @@map("consents")
+}

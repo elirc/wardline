@@ -43,6 +43,7 @@ model Patient {
   duplicates Patient[]              @relation("PatientMerge")
   clinics    PatientClinic[]
   versions   PatientRecordVersion[]
+  consents   Consent[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, recordNumber])

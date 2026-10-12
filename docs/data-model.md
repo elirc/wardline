@@ -211,8 +211,12 @@ A patient's balance is always summed from statements and payments, never stored.
 
 ## Privacy, messages and notifications
 
-- `consents`: `kind` (`treatment`, `group_sharing`, `email`, `sms`), `status`, `effective_at`,
-  `recorded_by`. Rows are only added, and the newest one per kind counts.
+- `consents`: `kind` (`treatment`, `group_sharing`, `email`, `sms`), `status` (`given`,
+  `withdrawn`), `effective_at`, `note`, `recorded_by`. Rows are only added, and the
+  application's database role cannot change or delete them. For each kind, the row that counts
+  is the newest `effective_at` that has passed by the database's clock. Of two rows with the
+  same moment, the one added last counts. A kind with no such row is not given. One index
+  serves that question: patient, kind, `effective_at` and ID, the last two newest first.
 - `break_glass_grants`: account, patient, `reason_code`, `reason_text`, `granted_at`,
   `expires_at`, `reviewed_by`, `review_outcome`.
 - `audit_events`: who, role, clinic, patient, `action`, `resource_type`, `resource_id`,
