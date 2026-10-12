@@ -12,7 +12,7 @@ import {
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useCan } from '../identity/session';
-import { searchPatients, type SearchCriteria } from './api';
+import { ON_REQUEST_ONLY, searchPatients, type SearchCriteria } from './api';
 import { formatDate } from './fields';
 
 // The last search, so that it is still there on the way back from a patient. It lives in the
@@ -31,6 +31,7 @@ export function PatientSearchPage() {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: criteria !== undefined,
+    ...ON_REQUEST_ONLY,
   });
 
   const search = () => {

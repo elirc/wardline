@@ -5,7 +5,7 @@ import { Button, EmptyState, ErrorNotice, Loading, Notice, PageHeader } from '@w
 import { Link, useParams } from 'react-router';
 import { useClinic } from '../identity/clinic';
 import { useSession } from '../identity/session';
-import { fetchHistory, historyKey } from './api';
+import { fetchHistory, historyKey, ON_REQUEST_ONLY } from './api';
 import { formatDate, GROUP_LABELS, languageName, SEX_LABELS } from './fields';
 
 const FIELDS: Record<string, [label: string, show?: (value: string) => string]> = {
@@ -50,6 +50,7 @@ export function PatientHistoryPage() {
     queryFn: ({ pageParam }) => fetchHistory(id, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    ...ON_REQUEST_ONLY,
   });
   const changes = history.data?.pages.flatMap((page) => page.items) ?? [];
   const withheld = history.data?.pages[0]?.withheld ?? [];

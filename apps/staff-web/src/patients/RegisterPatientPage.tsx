@@ -4,7 +4,13 @@ import { Button, ErrorNotice, Form, Loading, Notice, PageHeader, SelectField } f
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useClinic } from '../identity/clinic';
-import { patientKey, possibleDuplicates, registerPatient, searchPatients } from './api';
+import {
+  ON_REQUEST_ONLY,
+  patientKey,
+  possibleDuplicates,
+  registerPatient,
+  searchPatients,
+} from './api';
 import {
   DemographicsFields,
   formatDate,
@@ -123,7 +129,10 @@ function PossibleDuplicates(props: PossibleDuplicatesProps) {
     queryKey: ['patients', 'duplicates', ids],
     queryFn: () => searchPatients({ query: name, dateOfBirth: patient.dateOfBirth }),
     select: (page) => page.items.filter((item) => ids.includes(item.id)),
+    ...ON_REQUEST_ONLY,
   });
+  // Search answers 25 at most, and can refuse a name that registration accepts.
+  const hidden = matches.data ? ids.length - matches.data.length : 0;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
@@ -143,7 +152,7 @@ function PossibleDuplicates(props: PossibleDuplicatesProps) {
       {matches.isError && (
         <ErrorNotice error={matches.error} onRetry={() => void matches.refetch()} />
       )}
-      {matches.data && (
+      {matches.data && matches.data.length > 0 && (
         <ul aria-label="Already registered">
           {matches.data.map((match) => (
             <li key={match.id}>
@@ -154,6 +163,13 @@ function PossibleDuplicates(props: PossibleDuplicatesProps) {
             </li>
           ))}
         </ul>
+      )}
+      {hidden > 0 && (
+        <p>
+          {hidden === ids.length ? '' : 'A further '}
+          {hidden === 1 ? '1 possible match' : `${hidden} possible matches`} cannot be shown here.
+          Search for the patient before you register a new one.
+        </p>
       )}
       {error !== undefined && !busy && <ErrorNotice error={error} />}
       <p>Open a record to use it. Register a new patient only if this is a different person.</p>

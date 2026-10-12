@@ -4,7 +4,7 @@ import { ApiError, ErrorNotice, Loading, Notice, PageHeader } from '@wardline/ui
 import type { ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { useCan } from '../identity/session';
-import { fetchPatient, patientKey, type EditableGroup } from './api';
+import { fetchPatient, ON_REQUEST_ONLY, patientKey, type EditableGroup } from './api';
 import {
   EDIT_PERMISSION,
   formatDate,
@@ -44,7 +44,11 @@ const SECTIONS: Partial<Record<PatientFieldGroup, (record: PatientRecord) => Row
 const EDITABLE = Object.keys(EDIT_PERMISSION) as PatientFieldGroup[];
 
 export function usePatient(id: string) {
-  return useQuery({ queryKey: patientKey(id), queryFn: ({ signal }) => fetchPatient(id, signal) });
+  return useQuery({
+    queryKey: patientKey(id),
+    queryFn: ({ signal }) => fetchPatient(id, signal),
+    ...ON_REQUEST_ONLY,
+  });
 }
 
 /** For a patient that cannot be opened: loading, refused or not there. */
