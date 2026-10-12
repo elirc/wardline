@@ -13,9 +13,12 @@ import {
   DemographicsFields,
   EDIT_PERMISSION,
   GROUP_LABELS,
+  formatDate,
   IdentityFields,
+  languageName,
   problemsFrom,
   problemsIn,
+  SEX_LABELS,
   type Problems,
   type Values,
 } from './fields';
@@ -33,6 +36,15 @@ const FIELD_LABELS: Record<string, string> = {
   sex: 'Sex',
   language: 'Preferred language',
 };
+
+/** A value as the patient page words it, and not as the API holds it. */
+function inWords(name: string, value: string | undefined): string {
+  if (!value) return 'empty';
+  if (name === 'dateOfBirth') return formatDate(value);
+  if (name === 'sex') return (SEX_LABELS as Record<string, string>)[value] ?? value;
+  if (name === 'language') return languageName(value);
+  return `“${value}”`;
+}
 
 /** The fields of one group as the form holds them. Nothing recorded is an empty text. */
 function valuesOf(record: PatientRecord, group: EditableGroup): Values {
@@ -69,8 +81,9 @@ function EditForm({ record, group }: { record: PatientRecord; group: EditableGro
   const [seen, setSeen] = useState(record);
   const [values, setValues] = useState(() => valuesOf(record, group));
   const [problems, setProblems] = useState<Problems>();
-  // Fields that somebody else changed in the meantime, with what they hold now.
-  const [overtaken, setOvertaken] = useState<Values>();
+  // After a save that was refused as outdated: the fields of this form that somebody else
+  // changed, with what they hold now. Or 'unread', when the record could not be read again.
+  const [overtaken, setOvertaken] = useState<Values | 'unread'>();
   const [unchanged, setUnchanged] = useState(false);
   const back = `/patients/${record.id}`;
 
@@ -85,11 +98,15 @@ function EditForm({ record, group }: { record: PatientRecord; group: EditableGro
     },
     onError: async (error) => {
       if (!(error instanceof ApiError) || error.code !== 'outdated-version') return;
-      const latest = await client.fetchQuery({
-        queryKey: patientKey(record.id),
-        queryFn: () => fetchPatient(record.id),
-        staleTime: 0,
-      });
+      const latest = await client
+        .fetchQuery({
+          queryKey: patientKey(record.id),
+          queryFn: () => fetchPatient(record.id),
+          staleTime: 0,
+        })
+        .catch(() => undefined);
+      // The form stays as it is. The next save asks again, and reads again.
+      if (!latest) return setOvertaken('unread');
       const [before, now] = [valuesOf(seen, group), valuesOf(latest, group)];
       setOvertaken(
         Object.fromEntries(Object.entries(now).filter(([name, value]) => before[name] !== value)),
@@ -148,16 +165,30 @@ function EditForm({ record, group }: { record: PatientRecord; group: EditableGro
               Somebody else changed this record while you had it open. Your changes are not saved
               yet.
             </p>
-            {Object.keys(overtaken).length > 0 && (
-              <ul aria-label="Changed by somebody else">
-                {Object.entries(overtaken).map(([name, value]) => (
-                  <li key={name}>
-                    {FIELD_LABELS[name]} is now {value ? `“${value}”` : 'empty'}
-                  </li>
-                ))}
-              </ul>
+            {overtaken === 'unread' ? (
+              <p>
+                The record could not be read again, so this form may not show their changes. What
+                you entered is still here. Try saving once more.
+              </p>
+            ) : Object.keys(overtaken).length === 0 ? (
+              <p>
+                They changed another part of the record, and nothing on this form. Check what you
+                entered, then save again or cancel.
+              </p>
+            ) : (
+              <>
+                <ul aria-label="Changed by somebody else">
+                  {Object.entries(overtaken).map(([name, value]) => (
+                    <li key={name}>
+                      {FIELD_LABELS[name]} is now {inWords(name, value)}
+                    </li>
+                  ))}
+                </ul>
+                <p>
+                  The form now holds their changes and yours. Check it, then save again or cancel.
+                </p>
+              </>
             )}
-            <p>The form now holds their changes and yours. Check it, then save again or cancel.</p>
           </Notice>
         )}
         {failure && !outdated && !refused && !save.isPending && <ErrorNotice error={failure} />}
