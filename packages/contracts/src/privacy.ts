@@ -1,0 +1,53 @@
+import { z } from 'zod';
+import { id, instant } from './common';
+
+/** What a patient can agree to. `group_sharing` opens the record to the whole clinic group. */
+export const consentKind = z.enum(['treatment', 'group_sharing', 'email', 'sms']);
+export type ConsentKind = z.infer<typeof consentKind>;
+
+export const consentStatus = z.enum(['given', 'withdrawn']);
+export type ConsentStatus = z.infer<typeof consentStatus>;
+
+/**
+ * One statement by the patient. Records are only added. For each kind, the one that counts is
+ * the newest `effectiveAt` that has passed, and of two with the same moment the one added last.
+ * A kind with no such record is not given.
+ */
+export const consentRecord = z.object({
+  id,
+  kind: consentKind,
+  status: consentStatus,
+  effectiveAt: instant,
+  note: z.string().nullable(),
+  /** The account that recorded it. Empty when the system did. */
+  recordedBy: id.nullable(),
+  recordedAt: instant,
+  /** Whether this is the record that counts for its kind right now. */
+  current: z.boolean(),
+});
+export type ConsentRecord = z.infer<typeof consentRecord>;
+
+// GET /patients/:id/consents
+
+export const consentListQuery = z.object({
+  /** `true` returns every record, newest first. Otherwise only the current one of each kind. */
+  history: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+});
+export type ConsentListQuery = z.infer<typeof consentListQuery>;
+
+export const consentListResponse = z.object({ items: z.array(consentRecord) });
+export type ConsentListResponse = z.infer<typeof consentListResponse>;
+
+// POST /patients/:id/consents
+
+export const recordConsentRequest = z.object({
+  kind: consentKind,
+  status: consentStatus,
+  /** When it starts to count. Now if left out. May lie in the past, for a form signed earlier. */
+  effectiveAt: instant.optional(),
+  note: z.string().trim().min(1).max(500).optional(),
+});
+export type RecordConsentRequest = z.infer<typeof recordConsentRequest>;
