@@ -61,6 +61,50 @@ describe('what Clinics tells other modules', () => {
     expect(names.size).toBe(2);
   });
 
+  it('gives display names by account in one query, also of people who left', async () => {
+    const { ours, theirs, north, foreign, ctx } = await world();
+    const here = await t.make.staff(ours, [{ clinic: north, role: 'nurse' }], {
+      displayName: 'Nurse Okoro',
+    });
+    const left = await t.make.staff(ours, [], { displayName: 'Nurse Before' });
+    await t.prisma.staffMember.update({
+      where: { id: left.staffMember.id },
+      data: { status: 'left' },
+    });
+    const stranger = await t.make.staff(theirs, [{ clinic: foreign, role: 'nurse' }]);
+    const portal = await t.prisma.account.create({
+      data: { clinicGroupId: ours.id, kind: 'patient', status: 'active', email: 'p@example.com' },
+    });
+
+    const staff = t.app.get(StaffService);
+    const ids = [here, left, stranger].map((person) => person.account.id);
+    // A client that sees every group, as a job may hold, still answers for the caller's group.
+    for (const db of [t.app.get(Database).for(ctx), t.app.get(Database).unscoped]) {
+      const names = await staff.namesByAccount(ctx, db, [...ids, ...ids, portal.id]);
+      expect([...names]).toEqual(
+        expect.arrayContaining([
+          [here.account.id, 'Nurse Okoro'],
+          [left.account.id, 'Nurse Before'],
+        ]),
+      );
+      expect(names.size).toBe(2);
+    }
+
+    // A stand-in client that counts what it is asked.
+    const asked: unknown[] = [];
+    const counting = {
+      staffMember: {
+        findMany: async (args: unknown) => {
+          asked.push(args);
+          return [];
+        },
+      },
+    };
+    await staff.namesByAccount(ctx, counting as never, ids);
+    await staff.namesByAccount(ctx, counting as never, []);
+    expect(asked).toHaveLength(1);
+  });
+
   it('gives every role held at a clinic with its dates, without people who left', async () => {
     const { ours, north, far, ctx, db } = await world();
     const staff = t.app.get(StaffService);
