@@ -1,4 +1,12 @@
-import type { Clinic, ClinicGroup, Patient, PrismaClient, StaffRole } from '@wardline/db';
+import type {
+  AppointmentType,
+  Clinic,
+  ClinicGroup,
+  Patient,
+  PrismaClient,
+  StaffMember,
+  StaffRole,
+} from '@wardline/db';
 
 let counter = 0;
 const next = () => (counter += 1);
@@ -107,6 +115,22 @@ export function factories(prisma: PrismaClient) {
         })),
       });
       return patient;
+    },
+
+    /** Makes a staff member bookable. */
+    async provider(staffMember: Pick<StaffMember, 'id' | 'clinicGroupId'>) {
+      return prisma.provider.create({
+        data: { clinicGroupId: staffMember.clinicGroupId, staffMemberId: staffMember.id },
+      });
+    },
+
+    async appointmentType(
+      group: Pick<ClinicGroup, 'id'>,
+      data: Partial<Pick<AppointmentType, 'name' | 'minutes' | 'patientBookable'>> = {},
+    ) {
+      return prisma.appointmentType.create({
+        data: { clinicGroupId: group.id, name: `Type ${next()}`, minutes: 20, ...data },
+      });
     },
   };
 }

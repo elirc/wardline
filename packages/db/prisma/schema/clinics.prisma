@@ -37,6 +37,8 @@ model ClinicGroup {
   serviceClients ServiceClient[]
   featureFlags   FeatureFlag[]
 
+  appointmentTypes AppointmentType[]
+
   @@map("clinic_groups")
 }
 
@@ -60,6 +62,9 @@ model Clinic {
   assignments StaffAssignment[]
   patients    PatientClinic[]
 
+  providerAvailability   ProviderAvailability[]
+  availabilityExceptions AvailabilityException[]
+
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, name])
   @@map("clinics")
@@ -79,6 +84,7 @@ model StaffMember {
 
   account     Account           @relation(fields: [clinicGroupId, accountId], references: [clinicGroupId, id], onDelete: Restrict)
   assignments StaffAssignment[]
+  provider    Provider?
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, accountId])
