@@ -1,5 +1,5 @@
 import type { Me, PatientRecord, PatientRecordChange, PatientSummary } from '@wardline/contracts';
-import { focusManager } from '@tanstack/react-query';
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
@@ -518,6 +518,22 @@ describe('when a request is slow or fails', () => {
     } finally {
       clock.mockRestore();
       focusManager.setFocused(undefined);
+    }
+  });
+
+  it('does not read a record again because the network came back', async () => {
+    const { system } = start('/patients/p-1', register().routes);
+    await screen.findByRole('heading', { name: 'Ana Synthetic', level: 1 });
+    const reads = () => system.requests.filter(({ call }) => call.includes('/patients/')).length;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    try {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(reads()).toBe(1);
+    } finally {
+      clock.mockRestore();
+      onlineManager.setOnline(true);
     }
   });
 
