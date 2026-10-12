@@ -302,6 +302,25 @@ export class StaffService {
   }
 
   /**
+   * The same names by account ID, for callers that kept the account of whoever did something,
+   * such as the history of a patient record. People who have left are included. An account
+   * that is not staff of the caller's clinic group is not in the answer. One query.
+   */
+  async namesByAccount(
+    ctx: TenantContext,
+    db: Db,
+    accountIds: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (accountIds.length === 0) return new Map();
+    const rows = await db.staffMember.findMany({
+      // The group is named, because a job may pass a client that sees every group.
+      where: { clinicGroupId: ctx.clinicGroupId, accountId: { in: [...new Set(accountIds)] } },
+      select: { accountId: true, displayName: true },
+    });
+    return new Map(rows.map(({ accountId, displayName }) => [accountId, displayName]));
+  }
+
+  /**
    * Every role that active staff hold, held or will hold at one clinic, by staff member ID,
    * for all of them or for the ones named. Someone who has left is not in the answer.
    */
