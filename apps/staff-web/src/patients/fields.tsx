@@ -1,6 +1,7 @@
 import type { PatientFieldGroup, PatientSex } from '@wardline/contracts';
 import type { Permission } from '@wardline/permissions';
 import { ApiError, SelectField, TextField } from '@wardline/ui';
+import { useState } from 'react';
 import type { EditableGroup } from './api';
 
 /** Every field group in the order the patient page shows them, with the words for each. */
@@ -29,10 +30,13 @@ const LANGUAGES: Record<string, string> = {
   en: 'English',
   fr: 'French',
   es: 'Spanish',
+  'es-MX': 'Spanish (Mexico)',
   ar: 'Arabic',
   zh: 'Chinese',
   pa: 'Punjabi',
   tl: 'Tagalog',
+  pl: 'Polish',
+  vi: 'Vietnamese',
 };
 export const languageName = (tag: string) => LANGUAGES[tag] ?? tag;
 
@@ -104,10 +108,11 @@ export function DemographicsFields({ values, problems, onChange }: FieldsProps) 
     error: problems?.[name],
     onChange: (event: { target: { value: string } }) => onChange(name, event.target.value),
   });
-  // A language recorded elsewhere may not be in our short list.
-  const languages = values.language
-    ? { ...LANGUAGES, [values.language]: languageName(values.language) }
-    : LANGUAGES;
+  // A language recorded elsewhere may not be in our short list. It is offered as it is stored,
+  // and stays on offer after another one is chosen, so that the choice can be taken back.
+  const [stored] = useState(values.language);
+  const languages = { ...LANGUAGES };
+  for (const tag of [stored, values.language]) if (tag) languages[tag] = languageName(tag);
   return (
     <>
       <SelectField

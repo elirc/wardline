@@ -734,3 +734,46 @@ describe('when a request is slow or fails', () => {
     expect(await screen.findByRole('heading', { name: 'No changes to show' })).toBeVisible();
   });
 });
+
+describe('a preferred language that the form does not list', () => {
+  const DEMOGRAPHICS = 'PATCH /api/v1/patients/p-1/demographics';
+  const tagged = (language: string) =>
+    register({ ...ANA, demographics: { sex: 'female', language } });
+
+  it('is shown as it is stored, and is not sent when only something else changes', async () => {
+    const { system } = start('/patients/p-1/edit/demographics', tagged('de-AT').routes);
+    const language = await screen.findByLabelText('Preferred language');
+    expect(language).toHaveValue('de-AT');
+    expect(language).toHaveDisplayValue('de-AT');
+    await userEvent.selectOptions(screen.getByLabelText('Sex'), 'Unknown');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const part = await screen.findByRole('region', { name: 'Sex and language' });
+    expect(part).toHaveTextContent('Unknown');
+    expect(part).toHaveTextContent('de-AT');
+    expect(system.sentTo(DEMOGRAPHICS)).toEqual([{ version: 3, sex: 'unknown' }]);
+  });
+
+  it('can be chosen again after another language was picked', async () => {
+    const { system } = start('/patients/p-1/edit/demographics', tagged('de-AT').routes);
+    const language = await screen.findByLabelText('Preferred language');
+    await userEvent.selectOptions(language, 'French');
+    await userEvent.selectOptions(language, 'de-AT');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText('Nothing has been changed, so there is nothing to save.'),
+    ).toBeVisible();
+    expect(system.sentTo(DEMOGRAPHICS)).toEqual([]);
+  });
+
+  it.each([
+    ['es-MX', 'Spanish (Mexico)'],
+    ['pl', 'Polish'],
+    ['vi', 'Vietnamese'],
+  ])('names %s as %s, on the form and on the record', async (tag, name) => {
+    start('/patients/p-1', tagged(tag).routes);
+    expect(await screen.findByRole('region', { name: 'Sex and language' })).toHaveTextContent(name);
+    await userEvent.click(screen.getByRole('link', { name: 'Change sex and language' }));
+    expect(await screen.findByLabelText('Preferred language')).toHaveDisplayValue(name);
+  });
+});
