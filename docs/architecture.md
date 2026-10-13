@@ -213,7 +213,16 @@ small seed. Ports are chosen to avoid the usual defaults.
 | Permissions | Jest over HTTP | Each role against the routes, with this repo's matrix as the expected result |
 | End to end | Playwright | One main journey per sprint |
 
-CI runs all four on every pull request, and also starts Compose from a clean clone.
+CI runs all four on every pull request, and also starts Compose from a clean clone. Every
+job runs for every change, also one that touches documents only, and the one required check,
+`ci`, passes only when all of them did.
+
+The jobs are arranged for a short wait and check the same things as before. The integration
+tests run in two parts side by side, each suite in exactly one part. The check of the
+migrations against the schema has a job of its own, so it runs once. In the `compose` job
+the images build in the background while the runner installs what the browser tests need.
+The images cannot see that: they are built from what `.dockerignore` lets through, and no
+service mounts a folder of the checkout.
 
 ## Versions
 
