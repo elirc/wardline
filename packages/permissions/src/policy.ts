@@ -88,6 +88,7 @@ export const POLICY = {
   'appointment:cancel': rule(C, C, C, _, _, _, O),
   'appointment:check-in': rule(_, C, C, _, _, _, _),
   'waitlist:manage': rule(_, C, C, _, _, _, O),
+  'appointment-type:manage': rule(_, _, _, _, C, _, _),
 
   'charge:read': rule(_, _, _, C, C, _, _),
   'charge:update': rule(_, _, _, C, _, _, _),
