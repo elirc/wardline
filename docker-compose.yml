@@ -1,8 +1,11 @@
 name: wardline
 
+# Five services run the same image. Only `migrate`, which starts first, says how to build it.
+# The others take what it built and never look for it in a registry. With a `build` on each,
+# Compose built the image once and then wrote it out five times, which took most of a minute.
 x-app: &app
-  build: { context: ., target: app }
   image: wardline-app
+  pull_policy: never
   environment:
     # Local placeholders. None of these is a real secret.
     DATABASE_URL: postgresql://wardline_app:wardline_app@postgres:5432/wardline
@@ -49,6 +52,7 @@ services:
 
   migrate:
     <<: *app
+    build: { context: ., target: app }
     environment:
       MIGRATE_DATABASE_URL: postgresql://wardline:wardline@postgres:5432/wardline
     working_dir: /app/packages/db
