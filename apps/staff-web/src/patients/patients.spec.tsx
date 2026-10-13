@@ -385,6 +385,8 @@ describe('the history of a patient', () => {
     entityId: 'p-1',
     changedAt: '2026-10-06T14:30:00.000Z',
     changedBy: dana.me.accountId,
+    // The API sends it with every entry now. The screen starts to read it in WL-15.
+    author: { kind: 'unknown' },
     before: null,
     after: null,
     ...more,

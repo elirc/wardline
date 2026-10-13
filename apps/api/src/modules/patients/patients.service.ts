@@ -15,6 +15,7 @@ import {
   type PatientIdentity,
   type PatientInsurance,
   type PatientRecord,
+  type PatientRecordAuthor,
   type PatientRecordEntity,
   type PatientSearchRequest,
   type PatientSummary,
@@ -44,6 +45,7 @@ import { decodeCursor, toPage } from '../../platform/cursor';
 import { Database } from '../../platform/database';
 import { Outbox } from '../../platform/events';
 import { conflict, forbidden, notFound, ProblemError, unprocessable } from '../../platform/problem';
+import { StaffService } from '../clinics';
 import { PatientAccess } from './patient-access';
 import { findSamePeople, lockPersonIdentity, searchPatients } from './patients.sql';
 import { accountOf, changesBetween, RecordChanges, type Fields } from './record-changes';
@@ -110,6 +112,7 @@ export class PatientsService {
     private readonly audit: AuditService,
     private readonly outbox: Outbox,
     private readonly changes: RecordChanges,
+    private readonly staff: StaffService,
   ) {}
 
   /**
@@ -510,6 +513,12 @@ export class PatientsService {
             select: { id: true, kind: true },
           });
     const kindOf = new Map(contacts.map((contact) => [contact.id, contact.kind]));
+    const authorOf = await this.authors(
+      ctx,
+      db,
+      patientId,
+      items.map((row) => row.changedBy),
+    );
     await this.audit.record(ctx, db, {
       action: 'patient.history:read',
       resourceType: 'patient-record-version',
@@ -528,9 +537,36 @@ export class PatientsService {
         ...(kindOf.has(row.entityId) && { contactKind: kindOf.get(row.entityId) }),
         changedAt: row.createdAt.toISOString(),
         changedBy: row.changedBy,
+        author: authorOf(row.changedBy),
         before: row.before as Record<string, unknown> | null,
         after: row.after as Record<string, unknown> | null,
       })),
+    };
+  }
+
+  /**
+   * Says who is behind each account that changed this record. Clinics owns the names of the
+   * staff, and is asked once for the whole page.
+   */
+  private async authors(
+    ctx: TenantContext,
+    db: Db,
+    patientId: string,
+    changedBy: readonly (string | null)[],
+  ): Promise<(accountId: string | null) => PatientRecordAuthor> {
+    const patient = await db.patient.findFirstOrThrow({
+      where: { id: patientId, clinicGroupId: ctx.clinicGroupId },
+      select: { accountId: true },
+    });
+    const others = changedBy.flatMap((accountId) =>
+      accountId && accountId !== patient.accountId ? [accountId] : [],
+    );
+    const names = await this.staff.namesByAccount(ctx, db, others);
+    return (accountId) => {
+      if (!accountId) return { kind: 'system' };
+      if (accountId === patient.accountId) return { kind: 'patient' };
+      const name = names.get(accountId);
+      return name === undefined ? { kind: 'unknown' } : { kind: 'staff', name };
     };
   }
 

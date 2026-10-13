@@ -267,6 +267,24 @@ export const payersQuery = pageQuery;
 export const patientRecordEntity = z.enum(['patient', 'patient-contact', 'insurance-policy']);
 export type PatientRecordEntity = z.infer<typeof patientRecordEntity>;
 
+/**
+ * Who made a change. `kind` always says which of these it was, and only a member of staff
+ * has a name, so a screen cannot show the patient or the system as a person on the staff.
+ *
+ * - `staff`: `name` is how the person is addressed on screens. It stays after they have left.
+ * - `patient`: the patient, signed in to the portal with their own account.
+ * - `system`: a job. No account made the change.
+ * - `unknown`: an account that is neither, which nothing creates today. Show that somebody
+ *   made the change, without a name.
+ */
+export const patientRecordAuthor = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('staff'), name: z.string() }),
+  z.object({ kind: z.literal('patient') }),
+  z.object({ kind: z.literal('system') }),
+  z.object({ kind: z.literal('unknown') }),
+]);
+export type PatientRecordAuthor = z.infer<typeof patientRecordAuthor>;
+
 /** One change to one row. `before` and `after` hold only the fields that changed. */
 export const patientRecordChange = z.object({
   id,
@@ -277,12 +295,14 @@ export const patientRecordChange = z.object({
   /** Which contact changed. Only there for a contact, because the record shows no contact IDs. */
   contactKind: patientContactKind.optional(),
   changedAt: instant,
-  /**
-   * The account that made the change. Empty when the system did. Screens look the name up in
-   * the staff list, which needs `staff:read`, and show nothing when that refuses: it can be
-   * somebody at another clinic of the patient. The name is deliberately not part of this.
-   */
+  /** The account that made the change. Empty when the system did. Show `author`, not this. */
   changedBy: id.nullable(),
+  /**
+   * Who that was, for the screen. Whoever may read a change may read who made it, also when
+   * the staff list would not show them that person: somebody at another clinic of the
+   * patient, or somebody who has left.
+   */
+  author: patientRecordAuthor,
   before: z.record(z.string(), z.unknown()).nullable(),
   after: z.record(z.string(), z.unknown()).nullable(),
 });
