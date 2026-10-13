@@ -45,9 +45,40 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test
 
+  # Once, and not in every part of the integration tests: the answer is the same in each.
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: wardline
+          POSTGRES_PASSWORD: wardline
+        ports: ['5480:5432']
+        options: >-
+          --health-cmd "pg_isready -U wardline" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - name: Migrations and schema describe the same database
+        working-directory: packages/db
+        env:
+          MIGRATE_DATABASE_URL: postgresql://wardline:wardline@127.0.0.1:5480/wardline
+        run: |
+          pnpm exec prisma migrate deploy
+          pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code
+
+  # The suites are dealt out over the parts by Jest, each suite to exactly one part, so the
+  # parts together run what one job ran. For more parts, change `part` and the 2 in --shard.
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      # A failure in one part says nothing about the other. Let both finish and report.
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     services:
       postgres:
         image: postgres:18-alpine
@@ -65,14 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
-      - name: Migrations and schema describe the same database
-        working-directory: packages/db
-        env:
-          MIGRATE_DATABASE_URL: postgresql://wardline:wardline@127.0.0.1:5480/wardline
-        run: |
-          pnpm exec prisma migrate deploy
-          pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code
-      - run: pnpm test:integration
+      - run: pnpm test:integration --shard=${{ matrix.part }}/2
 
   # What a new engineer does on day one: clone, start, open the browser.
   compose:
@@ -80,7 +104,41 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - run: docker compose up -d --build --wait --wait-timeout 300
+      # The images take the longest, and nothing below needs them before the stack is up. So
+      # they build in the background while the runner fetches what the browser tests need.
+      #
+      # This is still the clean clone, without Node. An image is built from what the Docker
+      # build is given and nothing else, and .dockerignore keeps node_modules, dist and the
+      # generated client out of that. No service mounts a folder of the checkout. So what the
+      # steps below install on the runner cannot reach an image. The first step holds
+      # .dockerignore to that, because the claim rests on it.
+      - name: Nothing the runner installs can reach an image
+        run: |
+          for line in '**/node_modules' '**/dist' 'packages/db/src/generated'; do
+            grep -qxF "$line" .dockerignore || { echo ".dockerignore must list $line"; exit 1; }
+          done
+      - name: Start building and starting the stack, in the background
+        run: |
+          nohup bash -c '
+            docker compose up -d --build --wait --wait-timeout 300 > "$RUNNER_TEMP/up.log" 2>&1
+            echo $? > "$RUNNER_TEMP/up.exit"
+          ' > /dev/null 2>&1 &
+      - uses: ./.github/actions/setup
+      # A cache is only a shortcut here. `playwright install` looks at what is there and
+      # downloads the browser of the pinned version if it is missing or another one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('e2e/package.json') }}
+      - run: pnpm --filter @wardline/e2e exec playwright install --with-deps chromium
+      - name: The stack came up
+        run: |
+          for _ in $(seq 400); do
+            [ -f "$RUNNER_TEMP/up.exit" ] && break
+            sleep 1
+          done
+          tail -n 40 "$RUNNER_TEMP/up.log"
+          [ "$(cat "$RUNNER_TEMP/up.exit")" = 0 ]
       - name: Both web apps reach the API
         run: |
           curl -fsS http://localhost:5180/health/ready
@@ -117,9 +175,6 @@ jobs:
             echo 'The seed ran without SEED_DEVELOPMENT_DATABASE=yes' && exit 1
           fi
       # The browser tests use the stack that is already up, so the images are built once.
-      # Everything above this line still works from a clean clone, without Node.
-      - uses: ./.github/actions/setup
-      - run: pnpm --filter @wardline/e2e exec playwright install --with-deps chromium
       - run: pnpm e2e
       # A trace holds all that the browser sent and received: the password, the sign-in code
       # and patient rows. Anyone can download it for seven days. That is fine only because
@@ -139,7 +194,7 @@ jobs:
   # main does not have to change.
   ci:
     if: always()
-    needs: [docs, lint, typecheck, unit, integration, compose]
+    needs: [docs, lint, typecheck, unit, migrations, integration, compose]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
