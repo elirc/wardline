@@ -106,9 +106,15 @@ their names in `withheld`.
 | `appointment:cancel` | clinic | clinic | clinic | - | - | - | own | no |
 | `appointment:check-in` | - | clinic | clinic | - | - | - | - | no |
 | `waitlist:manage` | - | clinic | clinic | - | - | - | own | no |
+| `appointment-type:manage` | - | - | - | - | clinic | - | - | no |
 
-- Patients see open slots, not a provider's full calendar, and can book only the appointment
-  types marked as bookable online.
+- Patients see open slots and a provider's weekly hours, not the full calendar or the times a
+  provider is away. They can book only the appointment types marked as bookable online, and
+  see no others.
+- A physician changes their own hours and exceptions, at clinics where they are a physician.
+- Appointment types are one list for the whole clinic group. An admin of any of its clinics
+  can change it.
+- Whoever holds `availability:read` can list providers and appointment types.
 
 ## Billing
 
