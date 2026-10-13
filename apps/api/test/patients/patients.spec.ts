@@ -531,6 +531,8 @@ describe('the patient register over HTTP', () => {
             entityId: w.lovelace.id,
             changedAt: expect.any(String),
             changedBy: accountOf(caller),
+            // The people of this world have no staff record. Names are in history-names.spec.ts.
+            author: { kind: 'unknown' },
             before: { givenName: 'Ada' },
             after: { givenName: 'Augusta' },
           },
