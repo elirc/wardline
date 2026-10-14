@@ -3,7 +3,8 @@ import { id, instant, localDate, localTime, page, pageQuery } from './common';
 
 /**
  * Scheduling, under /api/v1. Moments are ISO strings in UTC. Local dates and times are those
- * on the clinic's clocks, and every answer that carries them also names the clinic's zone.
+ * on a clinic's clocks. Every answer that carries them names that clinic's zone: in `timeZone`
+ * beside them, or for hours at several clinics in `clinics`.
  */
 
 /** Codes that screens act on. The status is in the name of each group. */
@@ -65,13 +66,27 @@ export type ProviderList = z.infer<typeof providerList>;
 /** 1 is Monday and 7 is Sunday. */
 export const weekday = z.number().int().min(1).max(7);
 
+const onTheGrid = (time: string) => Number(time.slice(3)) % 5 === 0;
+const GRID = 'Use a multiple of five minutes';
+
+/** When a block starts. Slots are counted from here, so it is on the five-minute grid. */
+export const blockStart = localTime.refine(onTheGrid, GRID);
+/**
+ * When a block ends. "24:00" is midnight at the end of the day. A block does not run past it:
+ * hours after midnight are a block on the next weekday.
+ */
+export const blockEnd = z
+  .string()
+  .regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/, 'Use HH:MM, or 24:00 for midnight')
+  .refine(onTheGrid, GRID);
+
 export const MAX_CAPACITY = 50;
 export const MAX_BLOCKS_PER_WEEKDAY = 12;
 
 export const availabilityBlockInput = z
   .object({
-    startsLocal: localTime,
-    endsLocal: localTime,
+    startsLocal: blockStart,
+    endsLocal: blockEnd,
     /** How many patients one slot takes. Usually 1. A vaccination session might be 4. */
     capacity: z.number().int().min(1).max(MAX_CAPACITY),
     /** The first local date the block applies to. */
@@ -106,9 +121,13 @@ export function blocksOverlap(a: BlockSpan, b: BlockSpan): boolean {
  * PUT /providers/:id/availability replaces every block of one weekday at one clinic. An empty
  * list clears the day. Blocks may share hours only if their dates do not meet, which is how a
  * change of hours from a given date is written.
+ *
+ * `version` is the one that came with the hours being edited. If anyone has changed this
+ * provider's hours since, the answer is 409 `version-conflict` and nothing is replaced.
  */
 export const replaceAvailability = z
   .object({
+    version: z.number().int(),
     clinicId: id,
     weekday,
     blocks: z.array(availabilityBlockInput).max(MAX_BLOCKS_PER_WEEKDAY),
@@ -130,19 +149,22 @@ export const availabilityBlock = z.object({
   id,
   clinicId: id,
   weekday,
-  startsLocal: localTime,
-  endsLocal: localTime,
+  startsLocal: blockStart,
+  endsLocal: blockEnd,
   capacity: z.number().int(),
   validFrom: localDate,
   validTo: localDate.nullable(),
 });
 export type AvailabilityBlock = z.infer<typeof availabilityBlock>;
 
-/** A stretch of time when the provider is away from a clinic. No slots are offered inside it. */
+/** A stretch of time when the provider is away. No slots are offered inside it. */
 export const availabilityException = z.object({
   id,
   providerId: id,
+  /** The clinic it was entered at. */
   clinicId: id,
+  /** Whether the provider is away from every clinic, or only from that one. */
+  allClinics: z.boolean(),
   startsAt: instant,
   endsAt: instant,
   reason: z.string(),
@@ -155,20 +177,30 @@ export type AvailabilityQuery = z.infer<typeof availabilityQuery>;
 
 export const providerAvailability = z.object({
   providerId: id,
+  /** Goes up with every change of this provider's hours, at any clinic. Send it back with PUT. */
+  version: z.number().int(),
+  /** The clinics in this answer and their IANA zones, which each block's times are in. */
+  clinics: z.array(z.object({ id, timeZone: z.string() })),
   /** Ordered by clinic, weekday and start. */
   blocks: z.array(availabilityBlock),
   /**
-   * Exceptions that have not ended yet, soonest first. Staff only: patients and service clients
+   * Exceptions that have not ended yet, soonest first: those entered at these clinics, and
+   * those for all clinics. Staff only: patients and service clients
    * see the hours, and not when or why a provider is away.
    */
   exceptions: z.array(availabilityException).optional(),
 });
 export type ProviderAvailability = z.infer<typeof providerAvailability>;
 
-/** POST /providers/:id/exceptions */
+/**
+ * POST /providers/:id/exceptions. With `allClinics`, the provider is away everywhere, which
+ * needs the right to change their hours at every clinic where they work. Providers have it
+ * for themselves.
+ */
 export const createException = z
   .object({
     clinicId: id,
+    allClinics: z.boolean().default(false),
     startsAt: instant,
     endsAt: instant,
     /** For colleagues, such as "Training day". Not for anything about a patient. */
@@ -261,6 +293,8 @@ export type AppointmentStatus = z.infer<typeof appointmentStatus>;
 export const scheduledAppointment = z.object({
   id,
   clinicId: id,
+  /** The clinic's IANA zone, which `localDate` and `localTime` are in. */
+  timeZone: z.string(),
   providerId: id,
   type: z.object({ id, name: z.string(), minutes: z.number().int() }),
   patient: z.object({ id, name: z.string(), recordNumber: z.string() }),
@@ -290,8 +324,6 @@ export type Schedule = z.infer<typeof schedule>;
 
 /** GET /appointments/:id */
 export const appointment = scheduledAppointment.extend({
-  /** The clinic's IANA zone. */
-  timeZone: z.string(),
   /** The appointment this one replaced when it was moved. */
   rescheduledFromId: id.nullable(),
   cancelledReason: z.string().nullable(),

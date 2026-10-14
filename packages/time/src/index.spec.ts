@@ -112,6 +112,25 @@ describe('clinic time', () => {
     expect(iso(slots[2]?.endsAt ?? null)).toBe('2026-10-05T15:10:00.000Z');
   });
 
+  it('lets a block end at midnight, written 24:00', () => {
+    const evening = {
+      zone: CHICAGO,
+      startsLocal: '22:30',
+      endsLocal: '24:00',
+      durationMinutes: 30,
+    };
+    const slots = slotsInBlock({ ...evening, date: '2026-10-05' });
+    expect(slots.map((slot) => localTimeAt(slot.startsAt, CHICAGO))).toEqual([
+      '22:30',
+      '23:00',
+      '23:30',
+    ]);
+    expect(iso(slots.at(-1)?.endsAt ?? null)).toBe('2026-10-06T05:00:00.000Z');
+    expect(() => slotsInBlock({ ...evening, date: '2026-10-05', startsLocal: '24:00' })).toThrow(
+      RangeError,
+    );
+  });
+
   it('offers a skipped hour never and a repeated hour once', () => {
     const night = { zone: CHICAGO, startsLocal: '01:00', endsLocal: '04:00', durationMinutes: 60 };
     expect(slotsInBlock({ ...night, date: '2026-03-08' })).toHaveLength(2);

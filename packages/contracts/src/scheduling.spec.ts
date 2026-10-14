@@ -14,6 +14,7 @@ const block = (
   validFrom,
   validTo,
 });
+const VERSION = 3;
 const pathsOf = (result: { error?: { issues: { path: PropertyKey[] }[] } }) =>
   result.error?.issues.map((issue) => issue.path.join('.'));
 
@@ -36,7 +37,7 @@ describe('availability blocks', () => {
   });
 
   it('are refused when one overlaps another, and the answer names it', () => {
-    const day = { clinicId: CLINIC, weekday: 1 };
+    const day = { version: VERSION, clinicId: CLINIC, weekday: 1 };
     const blocks = [block('09:00', '12:00'), block('13:00', '17:00'), block('16:00', '18:00')];
     expect(pathsOf(replaceAvailability.safeParse({ ...day, blocks }))).toEqual(['blocks.2']);
     expect(replaceAvailability.safeParse({ ...day, blocks: blocks.slice(0, 2) }).success).toBe(
@@ -46,7 +47,7 @@ describe('availability blocks', () => {
   });
 
   it('must end after they start, in hours and in dates', () => {
-    const day = { clinicId: CLINIC, weekday: 7 };
+    const day = { version: VERSION, clinicId: CLINIC, weekday: 7 };
     const backwards = [
       block('12:00', '09:00'),
       block('13:00', '14:00', '2026-02-01', '2026-01-01'),
@@ -56,6 +57,30 @@ describe('availability blocks', () => {
       'blocks.1.validTo',
     ]);
     expect(replaceAvailability.safeParse({ ...day, weekday: 0, blocks: [] }).success).toBe(false);
+  });
+});
+
+describe('the hours of a block', () => {
+  const day = (...blocks: object[]) =>
+    replaceAvailability.safeParse({ version: VERSION, clinicId: CLINIC, weekday: 1, blocks });
+
+  it('are on the five-minute grid that slots are counted on', () => {
+    expect(pathsOf(day(block('09:07', '12:00')))).toEqual(['blocks.0.startsLocal']);
+    expect(pathsOf(day(block('09:00', '12:01')))).toEqual(['blocks.0.endsLocal']);
+    expect(day(block('09:05', '11:55')).success).toBe(true);
+  });
+
+  it('may end at midnight, written 24:00, and not start there or run past it', () => {
+    expect(day(block('18:00', '24:00')).success).toBe(true);
+    expect(blocksOverlap(block('18:00', '24:00'), block('23:55', '24:00'))).toBe(true);
+    expect(pathsOf(day(block('24:00', '24:00')))).toContain('blocks.0.startsLocal');
+    expect(pathsOf(day(block('22:00', '24:30')))).toEqual(['blocks.0.endsLocal']);
+    expect(pathsOf(day(block('22:00', '02:00')))).toEqual(['blocks.0.endsLocal']);
+  });
+
+  it('are replaced from a version', () => {
+    const noVersion = replaceAvailability.safeParse({ clinicId: CLINIC, weekday: 1, blocks: [] });
+    expect(pathsOf(noVersion)).toEqual(['version']);
   });
 });
 
