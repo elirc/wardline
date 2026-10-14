@@ -475,10 +475,8 @@ describe('the routes of the API', () => {
       return value;
     });
     const verb = method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
-    const request = t
-      .http()
-      [verb](url)
-      .query(ask.query ?? {});
+    const http = t.http();
+    const request = http[verb](url).query(ask.query ?? {});
     return verb === 'get' ? request : request.send(ask.body ?? {});
   }
 
