@@ -3,10 +3,32 @@
 Status: accepted.
 
 This page is the specification. The code holds the same table in `packages/permissions`, and
-a test reads the tables below and fails if the two differ. A second test,
-`apps/api/test/permissions/routes.spec.ts`, lists every route with the permission it needs,
-fails when the server has a route that the list does not, and calls each route as each role.
-Change this page and the code in the same pull request, and add a new route to that list.
+a test reads the tables below and fails if the two differ. Change this page and the code in
+the same pull request.
+
+A second test, `apps/api/test/permissions/routes.spec.ts`, lists every route of the API with
+the permission it needs, and fails when the server has a route that the list does not. A pull
+request that adds a route adds its row there.
+
+What that test checks is who gets in and how far they reach:
+
+- **Who gets in.** Each role, a staff member without a role and a service client call every
+  route. Those with `-` in the row of the permission are refused, and the others are not.
+- **How far they reach.** On a route that takes an ID, each role that gets in asks for a row at
+  its own clinic, at another clinic of the group, and in another clinic group. A `clinic` cell
+  reaches the first, a `group` cell the first two, and an `own` cell only the caller's own
+  row. Nothing reaches the other group.
+
+What it does not check:
+
+- What an answer shows. Which field groups a role sees, and what a list leaves out, belong to
+  the tests of each domain.
+- The rules in the lists under the tables and in [Break-glass](#break-glass), such as sharing
+  consent or "nobody can change their own roles". They also belong to the tests of each domain.
+- Lists and searches, which take no ID. Their domain tests show that they stay inside the
+  caller's reach.
+- How far a service client reaches, and what protects a public route, such as the signature of
+  a webhook.
 
 ## Roles
 
