@@ -85,8 +85,17 @@ erDiagram
   appointments ||--o{ reminders : has
 ```
 
-- `provider_availability`: `weekday`, `starts_local`, `ends_local`, `capacity`, `valid_from`,
-  `valid_to`. `capacity` is usually 1. A vaccination session might be 4.
+- `providers`: one row for each staff member who can be booked, whatever the number of clinics
+  they work at. Booking locks this row ([ADR 5](adr/0005-booking-and-time.md)), and so does a
+  change to the provider's hours or exceptions.
+- `provider_availability`: `clinic_id`, `weekday`, `starts_local`, `ends_local`, `capacity`,
+  `valid_from`, `valid_to`. `capacity` is usually 1. A vaccination session might be 4. Weekday 1
+  is Monday.
+  Blocks of one weekday at one clinic share hours only if their dates do not meet.
+- `availability_exceptions`: `clinic_id`, `starts_at`, `ends_at`, `reason`. The provider is away
+  from that clinic, whatever the weekly hours say.
+- `appointment_types`: `name`, `minutes`, `patient_bookable`, `version`. One list per clinic
+  group. Names are unique among the types that are not deleted, whatever the case.
 - `appointments`: `starts_at`, `ends_at`, `status`, `rescheduled_from_id`, `cancelled_reason`,
   `version`.
 - `waitlist_offers`: the slot, `expires_at`, `status`.
