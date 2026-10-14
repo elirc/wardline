@@ -83,6 +83,9 @@ function startOfDay(date: LocalDate, zone: string): Date {
   );
 }
 
+/** Midnight at the end of a day, which only the end of a block can be. */
+export const END_OF_DAY = '24:00';
+
 export interface Slot {
   startsAt: Date;
   endsAt: Date;
@@ -90,7 +93,8 @@ export interface Slot {
 
 /**
  * Cuts one availability block into slots that fit inside it. Leaves out slots that start in an
- * hour the clocks skip, or that would run into one.
+ * hour the clocks skip, or that would run into one. A block may end at "24:00", which is
+ * midnight at the end of its day.
  */
 export function slotsInBlock(block: {
   date: LocalDate;
@@ -103,7 +107,8 @@ export function slotsInBlock(block: {
   const step = block.stepMinutes ?? block.durationMinutes;
   if (block.durationMinutes <= 0 || step <= 0) throw new RangeError('Slots need a length');
   const iana = zoneOf(block.zone);
-  const last = minutesOf(block.endsLocal) - block.durationMinutes;
+  const end = block.endsLocal === END_OF_DAY ? 24 * 60 : minutesOf(block.endsLocal);
+  const last = end - block.durationMinutes;
   const slots: Slot[] = [];
   for (let minute = minutesOf(block.startsLocal); minute <= last; minute += step) {
     const time = `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
