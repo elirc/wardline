@@ -219,7 +219,8 @@ job runs for every change, also one that touches documents only, and the one req
 
 GitHub starts nothing on a pull request that conflicts with `main`. To see the results before
 the conflict is settled, start the same workflow by hand: `gh workflow run ci.yml --ref <branch>`.
-A merge still needs a branch that is up to date and has passed.
+A run by hand counts for the required check too, so what keeps an old branch out is the rule on
+`main` that a branch must be up to date before it merges.
 
 The jobs are arranged for a short wait and check the same things as before. The integration
 tests run in two parts side by side, each suite in exactly one part. The check of the
