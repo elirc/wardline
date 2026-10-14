@@ -82,7 +82,8 @@ describe('providers and their availability', () => {
   });
 
   describe('replacing a weekday', () => {
-    const monday = (blocks: object[], clinic = w.north) => ({
+    const monday = (blocks: object[], clinic = w.north, version = 1) => ({
+      version,
       clinicId: clinic.id,
       weekday: 1,
       blocks,
@@ -97,6 +98,8 @@ describe('providers and their availability', () => {
       expect(response.status).toBe(200);
       expect(response.body).toEqual({
         providerId: w.provider.id,
+        version: 2,
+        clinics: [{ id: w.north.id, timeZone: 'America/Chicago' }],
         blocks: [
           {
             id: expect.any(String),
@@ -142,13 +145,27 @@ describe('providers and their availability', () => {
         { clinic: north, role: 'clinic_admin' },
         { clinic: south, role: 'clinic_admin' },
       );
-      const put = (body: object) => as(admin).put(hoursOf(provider.id)).send(body).expect(200);
+      let version = 1;
+      const put = async (body: object) => {
+        const saved = await as(admin)
+          .put(hoursOf(provider.id))
+          .send({ ...body, version })
+          .expect(200);
+        version = saved.body.version;
+        return saved;
+      };
       await put(monday([block('09:00', '12:00')]));
       await put({ ...monday([block('09:00', '11:00')]), weekday: 2 });
       await put(monday([block('14:00', '18:00')], south));
 
       await put(monday([block('10:00', '12:00'), block('13:00', '15:00')]));
       const all = await as(admin).get(hoursOf(provider.id)).expect(200);
+      expect(all.body.clinics).toEqual(
+        expect.arrayContaining([
+          { id: north.id, timeZone: 'America/Chicago' },
+          { id: south.id, timeZone: 'America/Denver' },
+        ]),
+      );
       const summary = (all.body.blocks as Record<string, unknown>[]).map(
         (b) => `${b.clinicId === north.id ? 'north' : 'south'} ${b.weekday} ${b.startsLocal}`,
       );
@@ -224,7 +241,7 @@ describe('providers and their availability', () => {
       await as(elsewhere).put(hoursOf(w.provider.id)).send(body).expect(403);
     });
 
-    it('ends with the blocks of one request when several arrive at once', async () => {
+    it('accepts one of several requests that arrive at once, and tells the others', async () => {
       const starts = ['06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00'];
       caller = w.as.clinic_admin;
       const responses = await Promise.all(
@@ -235,9 +252,53 @@ describe('providers and their availability', () => {
             .send(monday([block(start, '20:00')])),
         ),
       );
-      expect(responses.map((response) => response.status)).toEqual(starts.map(() => 200));
+      const statuses = responses.map((response) => response.status).sort();
+      expect(statuses).toEqual([200, ...starts.slice(1).map(() => 409)]);
+      const winner = responses.find((response) => response.status === 200);
       const read = await as(w.as.clinic_admin).get(hoursOf(w.provider.id)).expect(200);
+      expect(read.body).toEqual(winner?.body);
       expect(read.body.blocks).toHaveLength(1);
+    });
+
+    it('refuses a change made from hours that somebody has changed since', async () => {
+      const first = await as(w.as.clinic_admin)
+        .put(hoursOf(w.provider.id))
+        .send(monday([block('09:00', '12:00')]))
+        .expect(200);
+      expect(first.body.version).toBe(2);
+      // A second admin still has the hours from before, and edits another day.
+      const stale = await as(w.as.clinic_admin)
+        .put(hoursOf(w.provider.id))
+        .send({ ...monday([block('13:00', '17:00')]), weekday: 2 });
+      expect(stale.status).toBe(409);
+      expect(stale.body.code).toBe('version-conflict');
+      const read = await as(w.as.clinic_admin).get(hoursOf(w.provider.id)).expect(200);
+      expect(read.body).toEqual(first.body);
+
+      await as(w.as.clinic_admin)
+        .put(hoursOf(w.provider.id))
+        .send({ ...monday([block('13:00', '17:00')], w.north, 2), weekday: 2 })
+        .expect(200);
+      await as(w.as.clinic_admin).put(hoursOf(w.provider.id)).send({ weekday: 1 }).expect(400);
+    });
+
+    it('keeps times on the five-minute grid, and lets a block end at midnight', async () => {
+      const odd = await as(w.as.clinic_admin)
+        .put(hoursOf(w.provider.id))
+        .send(monday([block('09:07', '12:00')]));
+      expect(odd.status).toBe(400);
+      expect(odd.body.fields).toEqual([
+        { path: 'blocks.0.startsLocal', message: expect.any(String) },
+      ]);
+
+      const late = await as(w.as.clinic_admin)
+        .put(hoursOf(w.provider.id))
+        .send(monday([block('18:00', '24:00'), block('00:00', '06:00')]))
+        .expect(200);
+      expect(late.body.blocks).toMatchObject([
+        { startsLocal: '00:00', endsLocal: '06:00' },
+        { startsLocal: '18:00', endsLocal: '24:00' },
+      ]);
     });
 
     it('waits for whoever holds the provider’s lock', async () => {
@@ -248,6 +309,7 @@ describe('providers and their availability', () => {
         expect(await lockProvider(tx, w.group.id, w.provider.id)).toEqual({
           id: w.provider.id,
           staffMemberId: w.staff.physician.staffMember.id,
+          version: 1,
         });
         const pending = as(ctx)
           .put(hoursOf(w.provider.id))
@@ -280,6 +342,7 @@ describe('providers and their availability', () => {
       expect(created.body).toEqual({
         id: expect.any(String),
         providerId: w.provider.id,
+        allClinics: false,
         ...body,
         appointments: [],
       });
@@ -311,7 +374,7 @@ describe('providers and their availability', () => {
     it('are not shown to patients', async () => {
       await as(w.as.clinic_admin).post(awayOf(w.provider.id)).send(away()).expect(201);
       const seen = await as(w.as.patient).get(hoursOf(w.provider.id)).expect(200);
-      expect(seen.body).toEqual({ providerId: w.provider.id, blocks: [] });
+      expect(seen.body).toEqual({ providerId: w.provider.id, version: 1, clinics: [], blocks: [] });
     });
 
     it('must end after they start, and in the future', async () => {
@@ -355,10 +418,75 @@ describe('providers and their availability', () => {
     });
   });
 
+  describe('away from every clinic', () => {
+    const everywhere = () => ({
+      clinicId: w.north.id,
+      allClinics: true,
+      startsAt: fromNow(24),
+      endsAt: fromNow(32),
+      reason: 'Ill',
+    });
+    /** Dr Abara also works at the south clinic. */
+    const alsoAtSouth = () =>
+      t.prisma.staffAssignment.create({
+        data: {
+          clinicGroupId: w.group.id,
+          staffMemberId: w.staff.physician.staffMember.id,
+          clinicId: w.south.id,
+          role: 'nurse',
+          startsOn: new Date('2026-01-01'),
+        },
+      });
+
+    it('is for the provider to say, and is seen at each clinic', async () => {
+      await alsoAtSouth();
+      const made = await as(w.as.physician).post(awayOf(w.provider.id)).send(everywhere());
+      expect(made.status).toBe(201);
+      expect(made.body).toMatchObject({ clinicId: w.north.id, allClinics: true });
+
+      const southDesk = await t.make.staff(w.group, [{ clinic: w.south, role: 'front_desk' }]);
+      const seen = await as(asStaff(southDesk, { clinic: w.south, role: 'front_desk' }))
+        .get(hoursOf(w.provider.id))
+        .expect(200);
+      expect(seen.body.exceptions).toMatchObject([{ id: made.body.id, allClinics: true }]);
+    });
+
+    it('needs an admin of every clinic where the provider works', async () => {
+      await alsoAtSouth();
+      const one = `${awayOf(w.provider.id)}/`;
+      await as(w.as.clinic_admin).post(awayOf(w.provider.id)).send(everywhere()).expect(403);
+      // At their own clinic alone, they still can.
+      const here = { ...everywhere(), allClinics: false };
+      await as(w.as.clinic_admin).post(awayOf(w.provider.id)).send(here).expect(201);
+
+      const both = asStaff(
+        w.staff.clinic_admin,
+        { clinic: w.north, role: 'clinic_admin' },
+        { clinic: w.south, role: 'clinic_admin' },
+      );
+      const made = await as(both).post(awayOf(w.provider.id)).send(everywhere()).expect(201);
+      await as(w.as.clinic_admin)
+        .delete(one + made.body.id)
+        .expect(403);
+      await as(both)
+        .delete(one + made.body.id)
+        .expect(204);
+    });
+
+    it('is within one admin’s reach when the provider works at that clinic only', async () => {
+      await as(w.as.clinic_admin).post(awayOf(w.provider.id)).send(everywhere()).expect(201);
+    });
+  });
+
   describe('another clinic group', () => {
     it('cannot see or change a provider, even as an admin with the right IDs', async () => {
       const theirs = await clinicGroup(t.make);
-      const body = { clinicId: w.north.id, weekday: 1, blocks: [block('09:00', '12:00')] };
+      const body = {
+        version: 1,
+        clinicId: w.north.id,
+        weekday: 1,
+        blocks: [block('09:00', '12:00')],
+      };
       await as(w.as.clinic_admin).put(hoursOf(w.provider.id)).send(body).expect(200);
       const away = {
         clinicId: w.north.id,
@@ -399,7 +527,13 @@ describe('providers and their availability', () => {
       expect(still.body.blocks).toHaveLength(1);
       expect(still.body.exceptions).toHaveLength(1);
       const mine = await as(theirs.as.clinic_admin).get(hoursOf(theirs.provider.id)).expect(200);
-      expect(mine.body).toEqual({ providerId: theirs.provider.id, blocks: [], exceptions: [] });
+      expect(mine.body).toEqual({
+        providerId: theirs.provider.id,
+        version: 1,
+        clinics: [],
+        blocks: [],
+        exceptions: [],
+      });
     });
   });
 });
