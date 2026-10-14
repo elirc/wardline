@@ -217,6 +217,10 @@ CI runs all four on every pull request, and also starts Compose from a clean clo
 job runs for every change, also one that touches documents only, and the one required check,
 `ci`, passes only when all of them did.
 
+GitHub starts nothing on a pull request that conflicts with `main`. To see the results before
+the conflict is settled, start the same workflow by hand: `gh workflow run ci.yml --ref <branch>`.
+A merge still needs a branch that is up to date and has passed.
+
 The jobs are arranged for a short wait and check the same things as before. The integration
 tests run in two parts side by side, each suite in exactly one part. The check of the
 migrations against the schema has a job of its own, so it runs once. In the `compose` job

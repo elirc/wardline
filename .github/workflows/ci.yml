@@ -4,13 +4,15 @@ on:
   pull_request:
   push:
     branches: [main]
+  # By hand, for a branch that conflicts with main: GitHub starts nothing on its pull request.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   docs:
