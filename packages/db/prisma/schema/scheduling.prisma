@@ -3,6 +3,8 @@ model Provider {
   id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   clinicGroupId String   @map("clinic_group_id") @db.Uuid
   staffMemberId String   @map("staff_member_id") @db.Uuid
+  /// Goes up with every change of the provider's weekly hours.
+  version       Int      @default(1)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -24,6 +26,7 @@ model ProviderAvailability {
   /// 1 is Monday and 7 is Sunday.
   weekday       Int       @db.SmallInt
   startsLocal   DateTime  @map("starts_local") @db.Time(0)
+  /// 00:00 means midnight at the end of the day.
   endsLocal     DateTime  @map("ends_local") @db.Time(0)
   /// How many patients one slot takes.
   capacity      Int       @default(1)
@@ -42,16 +45,19 @@ model ProviderAvailability {
   @@map("provider_availability")
 }
 
-/// A stretch of time when a provider is away from a clinic, whatever their weekly hours say.
+/// A stretch of time when a provider is away, whatever their weekly hours say.
 model AvailabilityException {
   id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   clinicGroupId      String    @map("clinic_group_id") @db.Uuid
   providerId         String    @map("provider_id") @db.Uuid
+  /// The clinic it was entered at.
   clinicId           String    @map("clinic_id") @db.Uuid
+  /// Away from every clinic, and not only from that one.
+  allClinics         Boolean   @default(false) @map("all_clinics")
   startsAt           DateTime  @map("starts_at") @db.Timestamptz(3)
   endsAt             DateTime  @map("ends_at") @db.Timestamptz(3)
   reason             String
-  /// Empty when a job made it.
+  /// Empty when a job made it. Not a foreign key, see "who did it" in docs/data-model.md.
   createdByAccountId String?   @map("created_by_account_id") @db.Uuid
   deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(3)
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

@@ -47,7 +47,7 @@ const ROUTES: Route[] = [
     call: (http, { w }) =>
       http
         .put(`/api/v1/providers/${w.provider.id}/availability`)
-        .send({ clinicId: w.north.id, weekday: 3, blocks: [block('09:00', '12:00')] }),
+        .send({ version: 1, clinicId: w.north.id, weekday: 3, blocks: [block('09:00', '12:00')] }),
   },
   {
     name: 'POST /providers/:id/exceptions',
@@ -116,6 +116,7 @@ describe('scheduling routes and the permissions matrix', () => {
 
   /** What the tables hold, to show that a refused request changed nothing. */
   const contents = async () => ({
+    versions: (await t.prisma.provider.findMany({ orderBy: { id: 'asc' } })).map((p) => p.version),
     blocks: await t.prisma.providerAvailability.count(),
     exceptions: await t.prisma.availabilityException.count({ where: { deletedAt: null } }),
     types: await t.prisma.appointmentType.findMany({ orderBy: { id: 'asc' } }),
@@ -162,8 +163,8 @@ describe('scheduling routes and the permissions matrix', () => {
 
   it.each(CASES)('%s as %s from another clinic group', async (_name, role: Role, route) => {
     const made = await fixture();
-    const before = await contents();
     const theirs = await clinicGroup(t.make);
+    const before = await contents();
     caller = theirs.as[role];
     const response = await route.call(t.http(), made);
 

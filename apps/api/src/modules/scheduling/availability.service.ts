@@ -11,18 +11,14 @@ import {
   type ReplaceAvailability,
 } from '@wardline/contracts';
 import type { Db, Prisma } from '@wardline/db';
-import type { LocalTime } from '@wardline/time';
 import { AuditService } from '../../platform/audit';
 import type { TenantContext } from '../../platform/context';
 import { Database } from '../../platform/database';
-import { forbidden, notFound, unprocessable } from '../../platform/problem';
+import { conflict, forbidden, notFound, unprocessable } from '../../platform/problem';
 import { grantOf, reaches } from './access';
-import { fromDbDate, toDbDate, todayAt, worksAt } from './directory';
+import { endFromDbTime, endToDbTime, fromDbDate, fromDbTime, toDbDate, toDbTime } from './columns';
+import { clinicsOf, holdsRoleAt, todayAt, worksAt, zonesOf } from './directory';
 import { lockProvider, type LockedProvider } from './scheduling.sql';
-
-/** A `time` column holds a wall-clock time, which Prisma passes as that time on 1 January 1970. */
-const toDbTime = (time: LocalTime) => new Date(`1970-01-01T${time}:00Z`);
-const fromDbTime = (value: Date): LocalTime => value.toISOString().slice(11, 16);
 
 type BlockRow = Prisma.ProviderAvailabilityGetPayload<object>;
 type ExceptionRow = Prisma.AvailabilityExceptionGetPayload<object>;
@@ -32,7 +28,7 @@ const toBlock = (row: BlockRow): AvailabilityBlock => ({
   clinicId: row.clinicId,
   weekday: row.weekday,
   startsLocal: fromDbTime(row.startsLocal),
-  endsLocal: fromDbTime(row.endsLocal),
+  endsLocal: endFromDbTime(row.endsLocal),
   capacity: row.capacity,
   validFrom: fromDbDate(row.validFrom),
   validTo: row.validTo && fromDbDate(row.validTo),
@@ -42,10 +38,14 @@ const toException = (row: ExceptionRow): AvailabilityException => ({
   id: row.id,
   providerId: row.providerId,
   clinicId: row.clinicId,
+  allClinics: row.allClinics,
   startsAt: row.startsAt.toISOString(),
   endsAt: row.endsAt.toISOString(),
   reason: row.reason,
 });
+
+/** One clinic, some clinics, or with `undefined` every clinic in the group. */
+type ClinicFilter = string | { in: string[] } | undefined;
 
 /** Who can be booked, their weekly hours and the times they are away. */
 @Injectable()
@@ -87,16 +87,20 @@ export class AvailabilityService {
     return this.view(ctx, db, providerId, clinics);
   }
 
-  /** Replaces every block of one weekday at one clinic. */
+  /**
+   * Replaces every block of one weekday at one clinic, if nobody has changed the provider's
+   * hours since the caller read them.
+   */
   async replaceWeekday(
     ctx: TenantContext,
     providerId: string,
-    { clinicId, weekday, blocks }: ReplaceAvailability,
+    { version, clinicId, weekday, blocks }: ReplaceAvailability,
   ): Promise<ProviderAvailability> {
     await this.requireChange(ctx, providerId, clinicId);
     return this.db.transaction(ctx, async (tx) => {
-      // Two replacements of the same day would otherwise both find it empty and both fill it.
+      // With the lock held, the version cannot move between this check and the write.
       const provider = await this.lock(ctx, tx, providerId);
+      if (provider.version !== version) throw conflict(schedulingProblem.versionConflict);
       await this.requireWorksAt(tx, provider, clinicId);
       await tx.providerAvailability.deleteMany({ where: { providerId, clinicId, weekday } });
       await tx.providerAvailability.createMany({
@@ -106,23 +110,27 @@ export class AvailabilityService {
           clinicId,
           weekday,
           startsLocal: toDbTime(block.startsLocal),
-          endsLocal: toDbTime(block.endsLocal),
+          endsLocal: endToDbTime(block.endsLocal),
           capacity: block.capacity,
           validFrom: toDbDate(block.validFrom),
           validTo: block.validTo ? toDbDate(block.validTo) : null,
         })),
       });
+      await tx.provider.update({ where: { id: providerId }, data: { version: { increment: 1 } } });
       return this.view(ctx, tx, providerId, clinicId);
     });
   }
 
-  /** Marks a provider as away from a clinic. Appointments inside it stay as they are. */
+  /**
+   * Marks a provider as away, from one clinic or from all of them. Appointments inside the
+   * exception stay as they are.
+   */
   async addException(
     ctx: TenantContext,
     providerId: string,
     input: CreateException,
   ): Promise<ExceptionCreated> {
-    await this.requireChange(ctx, providerId, input.clinicId);
+    await this.requireChange(ctx, providerId, input.clinicId, input.allClinics);
     const endsAt = new Date(input.endsAt);
     if (endsAt <= new Date()) throw unprocessable(schedulingProblem.exceptionInThePast);
     return this.db.transaction(ctx, async (tx) => {
@@ -134,6 +142,7 @@ export class AvailabilityService {
           clinicGroupId: ctx.clinicGroupId,
           providerId,
           clinicId: input.clinicId,
+          allClinics: input.allClinics,
           startsAt: new Date(input.startsAt),
           endsAt,
           reason: input.reason,
@@ -150,16 +159,19 @@ export class AvailabilityService {
     providerId: string,
     exceptionId: string,
   ): Promise<void> {
-    const db = this.db.for(ctx);
-    const exception = await db.availabilityException.findFirst({
+    const exception = await this.db.for(ctx).availabilityException.findFirst({
       where: { id: exceptionId, providerId, deletedAt: null },
-      select: { clinicId: true },
+      select: { clinicId: true, allClinics: true },
     });
     if (!exception) throw notFound('exception');
-    await this.requireChange(ctx, providerId, exception.clinicId);
-    await db.availabilityException.updateMany({
-      where: { id: exceptionId, deletedAt: null },
-      data: { deletedAt: new Date() },
+    await this.requireChange(ctx, providerId, exception.clinicId, exception.allClinics);
+    await this.db.transaction(ctx, async (tx) => {
+      // A booking that is being made right now sees the exception, or sees it gone.
+      await this.lock(ctx, tx, providerId);
+      await tx.availabilityException.updateMany({
+        where: { id: exceptionId, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
     });
   }
 
@@ -167,8 +179,12 @@ export class AvailabilityService {
     ctx: TenantContext,
     db: Db,
     providerId: string,
-    clinicId: string | { in: string[] } | undefined,
+    clinicId: ClinicFilter,
   ): Promise<ProviderAvailability> {
+    const { version } = await db.provider.findUniqueOrThrow({
+      where: { id: providerId },
+      select: { version: true },
+    });
     const blocks = await db.providerAvailability.findMany({
       where: { providerId, clinicId, deletedAt: null },
       orderBy: [
@@ -178,11 +194,24 @@ export class AvailabilityService {
         { validFrom: 'asc' },
       ],
     });
-    const view: ProviderAvailability = { providerId, blocks: blocks.map(toBlock) };
+    // The clinic that was asked for is named even when it has no hours yet.
+    const clinicIds = new Set(blocks.map((block) => block.clinicId));
+    if (typeof clinicId === 'string') clinicIds.add(clinicId);
+    const view: ProviderAvailability = {
+      providerId,
+      version,
+      clinics: await zonesOf(db, [...clinicIds]),
+      blocks: blocks.map(toBlock),
+    };
     // Patients and service clients see the hours, and not when or why a provider is away.
     if (ctx.actor.kind !== 'staff' && ctx.actor.kind !== 'system') return view;
     const exceptions = await db.availabilityException.findMany({
-      where: { providerId, clinicId, deletedAt: null, endsAt: { gt: new Date() } },
+      where: {
+        providerId,
+        deletedAt: null,
+        endsAt: { gt: new Date() },
+        OR: [{ clinicId }, { allClinics: true }],
+      },
       orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
     });
     return { ...view, exceptions: exceptions.map(toException) };
@@ -190,9 +219,16 @@ export class AvailabilityService {
 
   /**
    * A clinic admin changes the hours of anyone at their clinic. Physicians change their own.
-   * A refusal is recorded outside any transaction, so that it survives.
+   * Marking a provider as away everywhere needs that right at every clinic where the provider
+   * works, which providers have for themselves. A refusal is recorded outside any
+   * transaction, so that it survives.
    */
-  private async requireChange(ctx: TenantContext, providerId: string, clinicId: string) {
+  private async requireChange(
+    ctx: TenantContext,
+    providerId: string,
+    clinicId: string,
+    everywhere = false,
+  ) {
     const db = this.db.for(ctx);
     const provider = await db.provider.findUnique({
       where: { id: providerId },
@@ -201,11 +237,11 @@ export class AvailabilityService {
     if (!provider) throw notFound('provider');
     const grant = grantOf(ctx, 'availability:update');
     const { actor } = ctx;
-    const own =
-      actor.kind === 'staff' &&
-      actor.staffMemberId === provider.staffMemberId &&
-      grant.ownClinicIds.includes(clinicId);
-    if (reaches(grant, clinicId) || own) return;
+    const own = actor.kind === 'staff' && actor.staffMemberId === provider.staffMemberId;
+    const may = (id: string) => reaches(grant, id) || (own && grant.ownClinicIds.includes(id));
+    // Away everywhere is the provider's own to say, wherever they work.
+    const clinics = everywhere && !own ? await clinicsOf(db, provider.staffMemberId) : [];
+    if ([clinicId, ...clinics].every(may)) return;
     await this.audit.record(ctx, db, {
       action: 'availability:update',
       resourceType: 'provider',
@@ -223,10 +259,8 @@ export class AvailabilityService {
   }
 
   private async requireWorksAt(tx: Db, provider: LockedProvider, clinicId: string) {
-    const staffMember = await tx.staffMember.findFirst({
-      where: { id: provider.staffMemberId, ...worksAt(clinicId, await todayAt(tx, clinicId)) },
-      select: { id: true },
-    });
-    if (!staffMember) throw unprocessable(schedulingProblem.providerNotAtClinic);
+    if (!(await holdsRoleAt(tx, provider.staffMemberId, clinicId))) {
+      throw unprocessable(schedulingProblem.providerNotAtClinic);
+    }
   }
 }

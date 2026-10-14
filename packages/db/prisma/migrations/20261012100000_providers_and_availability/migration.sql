@@ -6,6 +6,7 @@ CREATE TABLE "providers" (
     "id" UUID NOT NULL DEFAULT uuidv7(),
     "clinic_group_id" UUID NOT NULL,
     "staff_member_id" UUID NOT NULL,
+    "version" INTEGER NOT NULL DEFAULT 1,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -37,6 +38,7 @@ CREATE TABLE "availability_exceptions" (
     "clinic_group_id" UUID NOT NULL,
     "provider_id" UUID NOT NULL,
     "clinic_id" UUID NOT NULL,
+    "all_clinics" BOOLEAN NOT NULL DEFAULT false,
     "starts_at" TIMESTAMPTZ(3) NOT NULL,
     "ends_at" TIMESTAMPTZ(3) NOT NULL,
     "reason" TEXT NOT NULL,
@@ -102,7 +104,11 @@ ALTER TABLE "appointment_types" ADD CONSTRAINT "appointment_types_clinic_group_i
 
 ALTER TABLE "provider_availability"
   ADD CONSTRAINT "provider_availability_weekday" CHECK ("weekday" BETWEEN 1 AND 7),
-  ADD CONSTRAINT "provider_availability_hours" CHECK ("starts_local" < "ends_local"),
+  -- 00:00 as the end is midnight at the end of the day.
+  ADD CONSTRAINT "provider_availability_hours" CHECK ("ends_local" = '00:00' OR "starts_local" < "ends_local"),
+  ADD CONSTRAINT "provider_availability_grid" CHECK (
+    EXTRACT(MINUTE FROM "starts_local")::integer % 5 = 0 AND EXTRACT(MINUTE FROM "ends_local")::integer % 5 = 0
+  ),
   ADD CONSTRAINT "provider_availability_capacity" CHECK ("capacity" >= 1),
   ADD CONSTRAINT "provider_availability_dates" CHECK ("valid_to" IS NULL OR "valid_to" >= "valid_from");
 

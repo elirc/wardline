@@ -3,6 +3,7 @@ import type { Db } from '@wardline/db';
 export interface LockedProvider {
   id: string;
   staffMemberId: string;
+  version: number;
 }
 
 /**
@@ -17,7 +18,7 @@ export async function lockProvider(
   providerId: string,
 ): Promise<LockedProvider | null> {
   const rows = await tx.$queryRaw<LockedProvider[]>`
-    SELECT id, staff_member_id AS "staffMemberId"
+    SELECT id, staff_member_id AS "staffMemberId", version
     FROM providers
     WHERE clinic_group_id = ${clinicGroupId}::uuid AND id = ${providerId}::uuid
     FOR NO KEY UPDATE`;
