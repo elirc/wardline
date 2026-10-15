@@ -234,6 +234,9 @@ describe('consent records over HTTP', () => {
       ]);
       expect(response.text).not.toContain('yesterday');
       await record(w.lovelace, { kind: 'sms' }).expect(400);
+      // PostgreSQL has no year 0, so this has to stop here and not at the insert.
+      const ancient = { kind: 'sms', status: 'given', effectiveAt: '0000-01-01T00:00:00Z' };
+      await record(w.lovelace, ancient).expect(400);
       await list(w.lovelace, '?history=yes').expect(400);
       expect(await t.prisma.consent.count()).toBe(0);
     });
@@ -411,6 +414,40 @@ describe('the current consent, as other domains ask for it', () => {
         consentId: added.id,
       });
     });
+  });
+
+  it('counts a withdrawal made on another connection since the transaction began', async () => {
+    const given = await seed('sms', 'given', -1);
+    const nurse = w.staff('nurse');
+    const patient = { patientId: w.lovelace.id, audit: { patientId: w.lovelace.id } };
+    await db.transaction(nurse, async (tx) => {
+      // The first statement fixes the moment the transaction began.
+      expect(await consents.current(nurse, tx, w.lovelace.id, 'sms')).toEqual({
+        given: true,
+        consentId: given.id,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const withdrawn = await db.transaction(nurse, (other) =>
+        consents.record(nurse, other, patient, { kind: 'sms', status: 'withdrawn' }),
+      );
+      expect(withdrawn.current).toBe(true);
+
+      expect(await consents.current(nurse, tx, w.lovelace.id, 'sms')).toEqual({
+        given: false,
+        consentId: withdrawn.id,
+      });
+      const { items } = await consents.list(nurse, tx, patient, { history: false });
+      expect(items).toMatchObject([{ id: withdrawn.id, status: 'withdrawn' }]);
+    });
+  });
+
+  it('refuses to record outside a transaction', async () => {
+    const nurse = w.staff('nurse');
+    const patient = { patientId: w.lovelace.id, audit: { patientId: w.lovelace.id } };
+    await expect(
+      consents.record(nurse, db.for(nurse), patient, { kind: 'sms', status: 'given' }),
+    ).rejects.toThrow(/needs a transaction/);
+    expect(await t.prisma.consent.count()).toBe(0);
   });
 
   it('answers for its own clinic group only, and records nothing', async () => {
