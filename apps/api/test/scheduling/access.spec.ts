@@ -29,6 +29,15 @@ const NEXT_WEEK = () => new Date(Date.now() + 7 * 86_400_000).toISOString();
  */
 const ROUTES: Route[] = [
   {
+    name: 'GET /slots',
+    permission: 'availability:read',
+    status: 200,
+    call: (http, { w, typeId }) =>
+      http.get(
+        `/api/v1/slots?clinicId=${w.north.id}&typeId=${typeId}&from=2030-01-07&to=2030-01-08`,
+      ),
+  },
+  {
     name: 'GET /providers',
     permission: 'availability:read',
     status: 200,
@@ -100,7 +109,8 @@ describe('scheduling routes and the permissions matrix', () => {
 
   async function fixture(): Promise<Fixture> {
     const w = await clinicGroup(t.make);
-    const type = await t.make.appointmentType(w.group);
+    // Patients can book it themselves, so that they may search for its slots.
+    const type = await t.make.appointmentType(w.group, { patientBookable: true });
     const exception = await t.prisma.availabilityException.create({
       data: {
         clinicGroupId: w.group.id,
