@@ -12,7 +12,8 @@ This page explains the shape and the rules, and does not list every column.
 | References | Foreign keys between tenant tables are `(clinic_group_id, x_id)`, so a row cannot point into another group |
 | Moments | `timestamptz`, stored in UTC |
 | Dates | `date`, for birth dates, due dates and validity periods |
-| Clinic hours | `time` plus the clinic's IANA zone |
+| Clinic hours | `time` plus the clinic's IANA zone, on a five-minute grid. An end of `00:00` is midnight at the end of the day, which the API writes as `24:00` |
+| Who did it | Columns such as `created_by_account_id` hold an account ID without a foreign key. The account may belong to another group, as an operator's does, and Prisma cannot make part of a composite key optional |
 | Money | Whole cents in `integer` columns. Each group has one currency, with two decimals |
 | Status | PostgreSQL enums, changed only by the owning service |
 | Concurrent edits | `version integer` on rows that people edit. An outdated version gets a 409 |
@@ -86,14 +87,17 @@ erDiagram
 ```
 
 - `providers`: one row for each staff member who can be booked, whatever the number of clinics
-  they work at. Booking locks this row ([ADR 5](adr/0005-booking-and-time.md)), and so does a
-  change to the provider's hours or exceptions.
+  they work at. `version` goes up with every change of their weekly hours. Booking locks this
+  row ([ADR 5](adr/0005-booking-and-time.md)), and so does a change to the provider's hours or
+  exceptions.
 - `provider_availability`: `clinic_id`, `weekday`, `starts_local`, `ends_local`, `capacity`,
   `valid_from`, `valid_to`. `capacity` is usually 1. A vaccination session might be 4. Weekday 1
   is Monday.
-  Blocks of one weekday at one clinic share hours only if their dates do not meet.
-- `availability_exceptions`: `clinic_id`, `starts_at`, `ends_at`, `reason`. The provider is away
-  from that clinic, whatever the weekly hours say.
+  Blocks of one weekday at one clinic share hours only if their dates do not meet. A block does
+  not cross midnight.
+- `availability_exceptions`: `clinic_id`, `all_clinics`, `starts_at`, `ends_at`, `reason`. The
+  provider is away from the clinic where it was entered, or from every clinic, whatever the
+  weekly hours say.
 - `appointment_types`: `name`, `minutes`, `patient_bookable`, `version`. One list per clinic
   group. Names are unique among the types that are not deleted, whatever the case.
 - `appointments`: `starts_at`, `ends_at`, `status`, `rescheduled_from_id`, `cancelled_reason`,
