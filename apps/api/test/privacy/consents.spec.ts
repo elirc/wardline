@@ -137,7 +137,16 @@ describe('consent records over HTTP', () => {
       await record(w.lovelace, { kind: 'treatment', status: 'withdrawn' }).expect(404);
 
       expect(await t.prisma.consent.count()).toBe(1);
-      expect(await t.prisma.auditEvent.count()).toBe(0);
+      // Each attempt is on record in the caller's own group, as an ID and not as a patient.
+      const refusals = await t.prisma.auditEvent.findMany();
+      expect(refusals).toHaveLength(6);
+      for (const refusal of refusals) {
+        expect(refusal).toMatchObject({ outcome: 'denied', patientId: null });
+      }
+      expect(refusals.filter((row) => row.clinicGroupId === w.otherGroup.id)).toMatchObject([
+        { resourceId: w.lovelace.id },
+        { resourceId: w.lovelace.id },
+      ]);
     });
 
     it('asks for a sign-in', async () => {
@@ -439,6 +448,20 @@ describe('the current consent, as other domains ask for it', () => {
       const { items } = await consents.list(nurse, tx, patient, { history: false });
       expect(items).toMatchObject([{ id: withdrawn.id, status: 'withdrawn' }]);
     });
+  });
+
+  it('keeps the read on record when the caller’s transaction rolls back', async () => {
+    await seed('sms', 'given', -1);
+    const nurse = w.staff('nurse');
+    const patient = { patientId: w.lovelace.id, audit: { patientId: w.lovelace.id } };
+    const work = db.transaction(nurse, async (tx) => {
+      await consents.list(nurse, tx, patient, { history: true });
+      throw new Error('the caller failed afterwards');
+    });
+    await expect(work).rejects.toThrow('the caller failed afterwards');
+    expect(await t.prisma.auditEvent.findMany()).toMatchObject([
+      { action: 'consent:read', patientId: w.lovelace.id, outcome: 'allowed' },
+    ]);
   });
 
   it('refuses to record outside a transaction', async () => {
