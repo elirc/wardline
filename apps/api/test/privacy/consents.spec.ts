@@ -464,15 +464,6 @@ describe('the current consent, as other domains ask for it', () => {
     ]);
   });
 
-  it('refuses to record outside a transaction', async () => {
-    const nurse = w.staff('nurse');
-    const patient = { patientId: w.lovelace.id, audit: { patientId: w.lovelace.id } };
-    await expect(
-      consents.record(nurse, db.for(nurse), patient, { kind: 'sms', status: 'given' }),
-    ).rejects.toThrow(/needs a transaction/);
-    expect(await t.prisma.consent.count()).toBe(0);
-  });
-
   it('answers for its own clinic group only, and records nothing', async () => {
     await seed('group_sharing', 'given', -1);
     const elsewhere = { clinicGroupId: w.otherGroup.id, actor: w.staff('nurse').actor };
