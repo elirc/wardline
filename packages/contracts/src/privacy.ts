@@ -43,11 +43,20 @@ export type ConsentListResponse = z.infer<typeof consentListResponse>;
 
 // POST /patients/:id/consents
 
+// ISO moments in UTC sort as text. Older than any paper form, and inside what the database keeps.
+const EARLIEST_MOMENT = '1900-01-01T00:00:00Z';
+
 export const recordConsentRequest = z.object({
   kind: consentKind,
   status: consentStatus,
-  /** When it starts to count. Now if left out. May lie in the past, for a form signed earlier. */
-  effectiveAt: instant.optional(),
+  /**
+   * When it starts to count. Leave it out to mean now: the server's clock then decides, and a
+   * device whose clock runs fast cannot record a withdrawal that waits before it counts. Send
+   * it for a form signed earlier, or for a change that is to begin later.
+   */
+  effectiveAt: instant
+    .refine((moment) => moment >= EARLIEST_MOMENT, { message: 'Use a moment after 1900' })
+    .optional(),
   note: z.string().trim().min(1).max(500).optional(),
 });
 export type RecordConsentRequest = z.infer<typeof recordConsentRequest>;
