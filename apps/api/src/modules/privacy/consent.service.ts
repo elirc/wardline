@@ -58,8 +58,8 @@ export class ConsentService {
   }
 
   /**
-   * The current record of each kind, or every record with `history`. Records the read before
-   * it returns (ADR 4).
+   * The current record of each kind, or every record with `history`. The read stays on
+   * record whatever becomes of the caller's transaction (ADR 4).
    */
   async list(
     ctx: TenantContext,
@@ -73,7 +73,7 @@ export class ConsentService {
       : rows
           .filter((row) => row.current)
           .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
-    await this.audit.record(ctx, tx, {
+    await this.audit.recordAlways(ctx, tx, {
       action: 'consent:read',
       resourceType: 'consent',
       resourceIds: shown.map((row) => row.id),
