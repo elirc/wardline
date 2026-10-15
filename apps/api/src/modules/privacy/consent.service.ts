@@ -83,8 +83,9 @@ export class ConsentService {
   }
 
   /**
-   * Adds a record. Nothing is ever changed: a withdrawal is a new record. It needs a
-   * transaction, so that the record and its audit entry are written together.
+   * Adds a record. Nothing is ever changed: a withdrawal is a new record. Pass a transaction.
+   * Nothing here can tell whether `tx` is one, and without it a failed audit entry would
+   * leave a consent that nobody can remove.
    */
   async record(
     ctx: TenantContext,
@@ -92,9 +93,6 @@ export class ConsentService {
     patient: CheckedPatient,
     request: RecordConsentRequest,
   ): Promise<ConsentRecord> {
-    // Only a client outside a transaction can start one. Without one, a failed audit entry
-    // would leave a consent that nobody can remove.
-    if ('$transaction' in tx) throw new Error('Recording a consent needs a transaction');
     const { clinicGroupId, actor } = ctx;
     const { patientId } = patient;
     const id = await insertConsent(tx, {
