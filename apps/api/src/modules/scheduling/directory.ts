@@ -22,11 +22,16 @@ export function zonesOf(db: Db, clinicIds: readonly string[]): Promise<ClinicZon
   });
 }
 
-/** Today's date on the clinic's own calendar. Fails with 404 for an unknown clinic. */
-export async function todayAt(db: Db, clinicId: string, now = new Date()): Promise<LocalDate> {
+/** The clinic's IANA time zone. Fails with 404 for an unknown clinic. */
+export async function zoneOf(db: Db, clinicId: string): Promise<string> {
   const [clinic] = await zonesOf(db, [clinicId]);
   if (!clinic) throw notFound('clinic');
-  return localDateAt(now, clinic.timeZone);
+  return clinic.timeZone;
+}
+
+/** Today's date on the clinic's own calendar. Fails with 404 for an unknown clinic. */
+export async function todayAt(db: Db, clinicId: string, now = new Date()): Promise<LocalDate> {
+  return localDateAt(now, await zoneOf(db, clinicId));
 }
 
 /** Staff who are active and hold a role at the clinic on that date or later. */
