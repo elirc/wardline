@@ -295,8 +295,13 @@ export class PatientsService {
    * - the caller knows the patient's name and date of birth, which the server compares;
    * - the patient is not restricted, and was not merged into another record.
    *
-   * Whatever fails after the first rule is the same 404 as an unknown ID, and is recorded as
-   * a refusal that stays when the transaction rolls back. Doing it twice changes nothing.
+   * Whatever fails after the first rule is the same 404 as an unknown ID. The one exception
+   * is an inactive patient, whom the desk is told about once the name and the date fit.
+   * Every refusal is recorded, and stays when the transaction rolls back. Doing it twice
+   * changes nothing.
+   *
+   * The audit log calls this `patient:register-at-clinic`, so that "who opened this record to
+   * a clinic" is not mixed up with new patients, which need the same permission.
    */
   async registerAt(
     ctx: TenantContext,
@@ -305,7 +310,7 @@ export class PatientsService {
   ): Promise<PatientRecord> {
     const { clinicGroupId } = ctx;
     const attempt = {
-      action: 'patient:create',
+      action: 'patient:register-at-clinic',
       resourceType: 'patient',
       resourceId: patientId,
       clinicId,
@@ -322,25 +327,32 @@ export class PatientsService {
       // after the other, and nobody renames or restricts the patient between the check and
       // the new row. Screens that hold the old version reload, because `clinics` changed.
       await tx.patient.updateMany({
-        where: { id: patientId, clinicGroupId, mergedIntoId: null },
+        where: { id: patientId, clinicGroupId },
         data: { version: { increment: 1 } },
       });
-      const patient = await tx.patient.findFirst({
-        where: { id: patientId, clinicGroupId, mergedIntoId: null },
-      });
+      const patient = await tx.patient.findFirst({ where: { id: patientId, clinicGroupId } });
+      // A merged record is still a patient of this group, so it is loaded, refused like a
+      // stranger, and named on the entry.
+      const refused = patient && { ...attempt, patientId };
       const known =
         patient !== null &&
+        patient.mergedIntoId === null &&
         !patient.restricted &&
         sameName(patient.givenName, person.givenName) &&
         sameName(patient.familyName, person.familyName) &&
         toLocalDate(patient.dateOfBirth) === person.dateOfBirth;
-      if (!patient || !known) {
+      if (!patient || !refused || !known) {
         // A real patient's own trail shows the attempt. An ID that found nobody is not
         // recorded as a patient.
-        await this.audit.recordAlways(ctx, tx, { ...attempt, ...(patient && { patientId }) });
+        await this.audit.recordAlways(ctx, tx, refused ?? attempt);
         throw notFound('patient');
       }
-      if (patient.status !== 'active') throw unprocessable('patient-inactive');
+      if (patient.status !== 'active') {
+        // The desk has to know why a returning patient cannot be added, so this refusal has
+        // a name. It tells them a status that search does not show, and is on record.
+        await this.audit.recordAlways(ctx, tx, refused);
+        throw unprocessable('patient-inactive');
+      }
       const already = await tx.patientClinic.findFirst({ where: { patientId, clinicId } });
       if (already) throw new AlreadyRegistered();
 
@@ -357,7 +369,7 @@ export class PatientsService {
         },
       });
       await this.audit.record(ctx, tx, {
-        action: 'patient:create',
+        action: 'patient:register-at-clinic',
         resourceType: 'patient-clinic',
         resourceId: row.id,
         patientId,

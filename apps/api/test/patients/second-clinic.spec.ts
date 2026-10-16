@@ -15,6 +15,7 @@ describe('registering a known patient at another clinic', () => {
     caller = null;
   });
 
+  const REGISTER = 'patient:register-at-clinic';
   // Byron is registered at South only.
   const byron = () => ({
     clinicId: w.north.id,
@@ -26,7 +27,9 @@ describe('registering a known patient at another clinic', () => {
     t.http().post(`/api/v1/patients/${patient.id}/clinics`).send(body);
   const audits = (where: object = {}) =>
     t.prisma.auditEvent.findMany({
-      where: { action: 'patient:create', ...where },
+      // The guard files a refusal under the route's permission, the service under the name
+      // of the act.
+      where: { action: { in: ['patient:create', REGISTER] }, ...where },
       orderBy: { id: 'asc' },
     });
   const registrations = (patient: { id: string } = w.byron) =>
@@ -68,6 +71,7 @@ describe('registering a known patient at another clinic', () => {
     ]);
     expect(await audits()).toMatchObject([
       {
+        action: REGISTER,
         resourceType: 'patient-clinic',
         resourceId: added,
         patientId: w.byron.id,
@@ -113,11 +117,15 @@ describe('registering a known patient at another clinic', () => {
     expect(await registrations(w.lovelace)).toHaveLength(1);
     const refused = await audits({ outcome: 'denied' });
     expect(refused).toHaveLength(8);
-    expect(refused.slice(0, 6).every((row) => row.resourceType === 'route')).toBe(true);
+    expect(
+      refused
+        .slice(0, 6)
+        .every((row) => row.resourceType === 'route' && row.action === 'patient:create'),
+    ).toBe(true);
     expect(refused.slice(6)).toMatchObject([
       // The roles recorded are the ones held at the clinic named, and there are none.
-      { resourceId: w.lovelace.id, clinicId: w.north.id, actorRoles: [] },
-      { resourceId: w.lovelace.id, clinicId: foreignClinic.id },
+      { action: REGISTER, resourceId: w.lovelace.id, clinicId: w.north.id, actorRoles: [] },
+      { action: REGISTER, resourceId: w.lovelace.id, clinicId: foreignClinic.id },
     ]);
   });
 
@@ -138,7 +146,13 @@ describe('registering a known patient at another clinic', () => {
     expect(await t.prisma.patientRecordVersion.count()).toBe(0);
     // A real patient's trail shows each attempt. An ID that found nobody names no patient.
     expect(await audits()).toMatchObject([
-      { outcome: 'denied', patientId: null, resourceId: w.group.id, clinicId: w.north.id },
+      {
+        action: REGISTER,
+        outcome: 'denied',
+        patientId: null,
+        resourceId: w.group.id,
+        clinicId: w.north.id,
+      },
       { outcome: 'denied', patientId: null, resourceId: w.foreign.id },
       { outcome: 'denied', patientId: w.byron.id, resourceId: w.byron.id, clinicId: w.north.id },
       { outcome: 'denied', patientId: w.byron.id },
@@ -167,6 +181,8 @@ describe('registering a known patient at another clinic', () => {
     });
     const merged = await register(byron()).expect(404);
     expect(answer(merged.body)).toEqual(answer(unknown.body));
+    // A merged record is a patient of this group, and its trail shows the attempt.
+    expect(await audits({ patientId: w.byron.id })).toHaveLength(2);
 
     await t.prisma.patient.update({
       where: { id: w.byron.id },
@@ -174,6 +190,13 @@ describe('registering a known patient at another clinic', () => {
     });
     const inactive = await register(byron()).expect(422);
     expect(inactive.body.code).toBe('patient-inactive');
+    // The one refusal with a name of its own is recorded like the others.
+    expect(await audits({ patientId: w.byron.id })).toMatchObject([
+      { action: REGISTER, outcome: 'denied' },
+      { action: REGISTER, outcome: 'denied' },
+      { action: REGISTER, outcome: 'denied', resourceId: w.byron.id, clinicId: w.north.id },
+    ]);
+    expect(await audits({ outcome: 'allowed' })).toEqual([]);
 
     expect(await registrations()).toHaveLength(1);
     expect(await versionOf()).toBe(1);
@@ -188,7 +211,9 @@ describe('registering a known patient at another clinic', () => {
     expect(again.body.version).toBe(2);
     expect(await registrations()).toHaveLength(2);
     expect(await t.prisma.patientRecordVersion.count()).toBe(1);
-    expect(await audits()).toMatchObject([{ resourceType: 'patient-clinic', outcome: 'allowed' }]);
+    expect(await audits()).toMatchObject([
+      { action: REGISTER, resourceType: 'patient-clinic', outcome: 'allowed' },
+    ]);
     expect(await t.prisma.outboxEvent.count()).toBe(1);
 
     // Someone who is already at the clinic gets the record, and nothing changes.
