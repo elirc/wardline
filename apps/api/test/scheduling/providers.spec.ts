@@ -39,6 +39,20 @@ describe('making a staff member a provider', () => {
     await make(colleague.staffMember.id).expect(201);
   });
 
+  it('is kept in the audit log, with who did it', async () => {
+    const nurse = w.staff.nurse.staffMember;
+    await make(nurse.id).expect(201);
+    expect(
+      await t.prisma.auditEvent.findMany({ where: { action: 'provider:manage' } }),
+    ).toMatchObject([{ outcome: 'allowed', resourceType: 'staff-member', resourceId: nurse.id }]);
+
+    // Nothing is kept of an attempt that made nobody a provider.
+    await make(nurse.id).expect(409);
+    await make(w.staff.front_desk.staffMember.id).expect(422);
+    expect(await t.prisma.auditEvent.count({ where: { action: 'provider:manage' } })).toBe(1);
+    expect(await t.prisma.provider.count()).toBe(2);
+  });
+
   it('happens once for each person', async () => {
     const again = await make(w.staff.physician.staffMember.id);
     expect(again.status).toBe(409);
