@@ -149,7 +149,7 @@ erDiagram
 - `patients`: `record_number` (unique per group), names, `date_of_birth`, `sex`, `language`,
   `status`, `restricted`, `account_id`, `merged_into_id`, `version`.
 - `patient_clinics`: one row per clinic where the patient is registered. Staff reach a patient
-  through these rows.
+  through these rows. A new row for a known patient is an entry in the record's history.
 - `patient_contacts`: `kind` (`phone`, `email`, `address`, `emergency`) and the columns of that
   kind. At most one of each kind that is not deleted.
 - `payers`: `code`, `name`. A removed payer cannot be chosen, and policies keep naming it.
