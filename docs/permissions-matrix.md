@@ -118,7 +118,9 @@ their names in `withheld`.
 - Whoever holds `availability:read` can list providers and appointment types, and search for
   open slots.
 - `provider:manage` makes a staff member bookable. The person must be a physician or a nurse
-  at a clinic where the admin holds that role.
+  at a clinic where the admin holds that role. It is kept in the audit log.
+- A provider is given hours, and offered in slot search, only at clinics where they are a
+  physician or a nurse, and only for the dates of that role. Another role there does not count.
 
 ## Billing
 

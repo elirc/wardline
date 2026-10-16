@@ -18,7 +18,7 @@ import { Database } from '../../platform/database';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/problem';
 import { grantOf, reaches } from './access';
 import { endFromDbTime, endToDbTime, fromDbDate, fromDbTime, toDbDate, toDbTime } from './columns';
-import { clinicsOf, holdsRoleAt, staffMember, todayAt, worksAt, zonesOf } from './directory';
+import { clinicalStaffAt, clinicsOf, staffMember, zonesOf } from './directory';
 import { lockProvider, type LockedProvider } from './scheduling.sql';
 
 type BlockRow = Prisma.ProviderAvailabilityGetPayload<object>;
@@ -56,13 +56,12 @@ export class AvailabilityService {
     private readonly audit: AuditService,
   ) {}
 
-  /** The providers who work at one clinic, by name. */
+  /** The providers who see patients at one clinic, now or from a day to come, by name. */
   async providersAt(ctx: TenantContext, clinicId: string): Promise<Provider[]> {
     if (!reaches(grantOf(ctx, 'availability:read'), clinicId)) throw forbidden();
     const db = this.db.for(ctx);
-    const today = await todayAt(db, clinicId);
     const rows = await db.provider.findMany({
-      where: { staffMember: worksAt(clinicId, today) },
+      where: { staffMemberId: { in: await clinicalStaffAt(db, clinicId) } },
       select: { id: true, staffMemberId: true, staffMember: { select: { displayName: true } } },
       orderBy: [{ staffMember: { displayName: 'asc' } }, { id: 'asc' }],
     });
@@ -297,7 +296,8 @@ export class AvailabilityService {
   }
 
   private async requireWorksAt(tx: Db, provider: LockedProvider, clinicId: string) {
-    if (!(await holdsRoleAt(tx, provider.staffMemberId, clinicId))) {
+    // Any role is not enough: someone who only helps at the desk here is not booked here.
+    if (!(await clinicalStaffAt(tx, clinicId)).includes(provider.staffMemberId)) {
       throw unprocessable(schedulingProblem.providerNotAtClinic);
     }
   }

@@ -1,13 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { schedulingProblem, type SlotList, type SlotsQuery } from '@wardline/contracts';
 import type { Db } from '@wardline/db';
-import { dayBounds, localDateAt } from '@wardline/time';
+import { dayBounds } from '@wardline/time';
 import type { TenantContext } from '../../platform/context';
 import { Database } from '../../platform/database';
 import { forbidden, notFound, unprocessable } from '../../platform/problem';
 import { grantOf, reaches } from './access';
 import { endFromDbTime, fromDbDate, fromDbTime, toDbDate } from './columns';
-import { worksAt, zoneOf } from './directory';
+import { clinicalPeriods, zoneOf } from './directory';
 import { openSlots, type Busy } from './slots';
 
 /** Finds the times that can still be booked. */
@@ -43,9 +43,6 @@ export class SlotsService {
         clinicId,
         providerId,
         deletedAt: null,
-        // Hours stay in the table when Clinics ends someone's role. Their slots must not.
-        // So this is asked on every search, and not only when the hours are written.
-        provider: { staffMember: worksAt(clinicId, localDateAt(now, zone)) },
         validFrom: { lte: toDbDate(to) },
         OR: [{ validTo: null }, { validTo: { gte: toDbDate(from) } }],
       },
@@ -61,6 +58,20 @@ export class SlotsService {
     }));
 
     const providerIds = [...new Set(blocks.map((block) => block.providerId))];
+    // Hours stay in the table when Clinics ends or changes someone's role. Their slots must
+    // not. So this is asked on every search, and for each date, not only when hours are written.
+    const providers = await db.provider.findMany({
+      where: { id: { in: providerIds } },
+      select: { id: true, staffMemberId: true },
+    });
+    const periods = await clinicalPeriods(
+      db,
+      clinicId,
+      providers.map((provider) => provider.staffMemberId),
+    );
+    const working = new Map(
+      providers.map(({ id, staffMemberId }) => [id, periods.get(staffMemberId) ?? []]),
+    );
     const range = { start: dayBounds(from, zone).start, end: dayBounds(to, zone).end };
     const exceptions = await db.availabilityException.findMany({
       where: {
@@ -77,7 +88,17 @@ export class SlotsService {
 
     return {
       timeZone: zone,
-      items: openSlots({ zone, from, to, minutes: type.minutes, now, blocks, exceptions, booked }),
+      items: openSlots({
+        zone,
+        from,
+        to,
+        minutes: type.minutes,
+        now,
+        blocks,
+        working,
+        exceptions,
+        booked,
+      }),
     };
   }
 
