@@ -2,11 +2,14 @@ import { Controller, Delete, Get, HttpCode, Post, Put } from '@nestjs/common';
 import {
   availabilityQuery,
   createException,
+  createProvider,
   providersQuery,
   replaceAvailability,
   type AvailabilityQuery,
   type CreateException,
+  type CreateProvider,
   type ExceptionCreated,
+  type Provider,
   type ProviderAvailability,
   type ProviderList,
   type ProvidersQuery,
@@ -28,6 +31,15 @@ export class ProvidersController {
     @ZodQuery(providersQuery) query: ProvidersQuery,
   ): Promise<ProviderList> {
     return { items: await this.availability.providersAt(ctx, query.clinicId) };
+  }
+
+  @RequirePermission('provider:manage')
+  @Post()
+  create(
+    @Ctx() ctx: TenantContext,
+    @ZodBody(createProvider) body: CreateProvider,
+  ): Promise<Provider> {
+    return this.availability.addProvider(ctx, body);
   }
 
   @RequirePermission('availability:read')

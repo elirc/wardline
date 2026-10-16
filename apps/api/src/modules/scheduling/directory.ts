@@ -34,6 +34,34 @@ export async function todayAt(db: Db, clinicId: string, now = new Date()): Promi
   return localDateAt(now, await zoneOf(db, clinicId));
 }
 
+/**
+ * An active staff member, with the roles they hold today or will hold later. Each role's last
+ * day is read on its own clinic's calendar. Answers null for someone unknown or who has left.
+ */
+export async function staffMember(db: Db, staffMemberId: string, now = new Date()) {
+  const found = await db.staffMember.findFirst({
+    where: { id: staffMemberId, status: 'active' },
+    select: {
+      displayName: true,
+      assignments: {
+        select: {
+          clinicId: true,
+          role: true,
+          endsOn: true,
+          clinic: { select: { timeZone: true } },
+        },
+      },
+    },
+  });
+  if (!found) return null;
+  const roles = found.assignments
+    .filter(
+      ({ endsOn, clinic }) => !endsOn || fromDbDate(endsOn) >= localDateAt(now, clinic.timeZone),
+    )
+    .map(({ clinicId, role }) => ({ clinicId, role }));
+  return { displayName: found.displayName, roles };
+}
+
 /** Staff who are active and hold a role at the clinic on that date or later. */
 export function worksAt(clinicId: string, from: LocalDate): Prisma.StaffMemberWhereInput {
   return {
