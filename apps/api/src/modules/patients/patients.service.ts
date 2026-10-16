@@ -20,6 +20,7 @@ import {
   type PatientSearchRequest,
   type PatientSummary,
   type Payer,
+  type RegisterAtClinicRequest,
   type RegisterPatientRequest,
   type UpdateInsurancePolicyRequest,
   type UpdatePatientDemographicsRequest,
@@ -103,6 +104,11 @@ const POLICY = { entityType: 'insurance-policy' } as const;
 type ContactColumns = Partial<
   Pick<PatientContact, (typeof CONTACT_COLUMNS)[PatientContactKind][number]>
 >;
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Thrown to undo the version step when the patient is already registered at the clinic. */
+class AlreadyRegistered extends Error {}
 
 @Injectable()
 export class PatientsService {
@@ -278,6 +284,93 @@ export class PatientsService {
       });
     }
     return this.read(ctx, outcome.patientId);
+  }
+
+  /**
+   * Registers a patient of the group at one more clinic, which opens the record to that
+   * clinic's staff. The caller cannot read the record yet, so `PatientAccess` has nothing to
+   * say here, and these rules stand in for it (D133 to D135):
+   *
+   * - the caller may register patients at that clinic;
+   * - the caller knows the patient's name and date of birth, which the server compares;
+   * - the patient is not restricted, and was not merged into another record.
+   *
+   * Whatever fails after the first rule is the same 404 as an unknown ID, and is recorded as
+   * a refusal that stays when the transaction rolls back. Doing it twice changes nothing.
+   */
+  async registerAt(
+    ctx: TenantContext,
+    patientId: string,
+    { clinicId, ...person }: RegisterAtClinicRequest,
+  ): Promise<PatientRecord> {
+    const { clinicGroupId } = ctx;
+    const attempt = {
+      action: 'patient:create',
+      resourceType: 'patient',
+      resourceId: patientId,
+      clinicId,
+      outcome: 'denied',
+    } as const;
+    const subject = subjectOf(ctx.actor);
+    if (!subject || !canAtClinic(subject, 'patient:create', clinicId)) {
+      await this.audit.record(ctx, this.db.for(ctx), attempt);
+      throw forbidden();
+    }
+
+    const registering = this.db.transaction(ctx, async (tx) => {
+      // The step takes the row lock, so two people who register the same patient run one
+      // after the other, and nobody renames or restricts the patient between the check and
+      // the new row. Screens that hold the old version reload, because `clinics` changed.
+      await tx.patient.updateMany({
+        where: { id: patientId, clinicGroupId, mergedIntoId: null },
+        data: { version: { increment: 1 } },
+      });
+      const patient = await tx.patient.findFirst({
+        where: { id: patientId, clinicGroupId, mergedIntoId: null },
+      });
+      const known =
+        patient !== null &&
+        !patient.restricted &&
+        sameName(patient.givenName, person.givenName) &&
+        sameName(patient.familyName, person.familyName) &&
+        toLocalDate(patient.dateOfBirth) === person.dateOfBirth;
+      if (!patient || !known) {
+        // A real patient's own trail shows the attempt. An ID that found nobody is not
+        // recorded as a patient.
+        await this.audit.recordAlways(ctx, tx, { ...attempt, ...(patient && { patientId }) });
+        throw notFound('patient');
+      }
+      if (patient.status !== 'active') throw unprocessable('patient-inactive');
+      const already = await tx.patientClinic.findFirst({ where: { patientId, clinicId } });
+      if (already) throw new AlreadyRegistered();
+
+      const row = await tx.patientClinic.create({ data: { clinicGroupId, patientId, clinicId } });
+      await tx.patientRecordVersion.create({
+        data: {
+          clinicGroupId,
+          patientId,
+          entityType: 'patient-clinic',
+          entityId: row.id,
+          fieldGroup: 'identity',
+          changedBy: accountOf(ctx),
+          after: { clinicId },
+        },
+      });
+      await this.audit.record(ctx, tx, {
+        action: 'patient:create',
+        resourceType: 'patient-clinic',
+        resourceId: row.id,
+        patientId,
+        clinicId,
+        fieldGroups: ['identity'],
+      });
+      await this.outbox.publish(ctx, tx, 'patient.registered', { patientId, clinicId });
+    });
+    await registering.catch((error: unknown) => {
+      if (!(error instanceof AlreadyRegistered)) throw error;
+    });
+    // The clinic's staff can read the record from here on, and this is the first read.
+    return this.read(ctx, patientId);
   }
 
   updateIdentity(

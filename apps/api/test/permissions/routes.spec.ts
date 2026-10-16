@@ -28,6 +28,7 @@ const ROUTES: Record<string, Access> = {
 
   'POST /api/v1/patients/search': 'patient:search',
   'POST /api/v1/patients': 'patient:create',
+  'POST /api/v1/patients/:id/clinics': 'patient:create',
   'GET /api/v1/patients/:id': 'patient:read',
   'PATCH /api/v1/patients/:id/identity': 'patient:update',
   'PATCH /api/v1/patients/:id/demographics': 'patient.demographics:update',

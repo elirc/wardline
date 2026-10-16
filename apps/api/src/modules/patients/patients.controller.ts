@@ -6,6 +6,7 @@ import {
   patientSearchRequest,
   payersQuery,
   putPatientContactRequests,
+  registerAtClinicRequest,
   registerPatientRequest,
   updateInsurancePolicyRequest,
   updatePatientDemographicsRequest,
@@ -15,6 +16,7 @@ import {
   type PageQuery,
   type PatientSearchRequest,
   type PutPatientContactRequest,
+  type RegisterAtClinicRequest,
   type RegisterPatientRequest,
   type UpdateInsurancePolicyRequest,
   type UpdatePatientDemographicsRequest,
@@ -46,6 +48,18 @@ export class PatientsController {
     @ZodBody(registerPatientRequest) body: RegisterPatientRequest,
   ) {
     return this.patients.register(ctx, body);
+  }
+
+  // The same permission as a new patient: both put somebody on the clinic's books.
+  @RequirePermission('patient:create')
+  @Post(':id/clinics')
+  @HttpCode(200)
+  registerAt(
+    @Ctx() ctx: TenantContext,
+    @IdParam() id: string,
+    @ZodBody(registerAtClinicRequest) body: RegisterAtClinicRequest,
+  ) {
+    return this.patients.registerAt(ctx, id, body);
   }
 
   @RequirePermission('patient:read')
