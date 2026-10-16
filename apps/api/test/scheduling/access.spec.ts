@@ -44,6 +44,13 @@ const ROUTES: Route[] = [
     call: (http, { w }) => http.get(`/api/v1/providers?clinicId=${w.north.id}`),
   },
   {
+    name: 'POST /providers',
+    permission: 'provider:manage',
+    status: 201,
+    call: (http, { w }) =>
+      http.post('/api/v1/providers').send({ staffMemberId: w.staff.nurse.staffMember.id }),
+  },
+  {
     name: 'GET /providers/:id/availability',
     permission: 'availability:read',
     status: 200,
@@ -126,6 +133,7 @@ describe('scheduling routes and the permissions matrix', () => {
 
   /** What the tables hold, to show that a refused request changed nothing. */
   const contents = async () => ({
+    providers: await t.prisma.provider.count(),
     versions: (await t.prisma.provider.findMany({ orderBy: { id: 'asc' } })).map((p) => p.version),
     blocks: await t.prisma.providerAvailability.count(),
     exceptions: await t.prisma.availabilityException.count({ where: { deletedAt: null } }),

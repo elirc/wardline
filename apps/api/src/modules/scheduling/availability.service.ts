@@ -5,19 +5,20 @@ import {
   type AvailabilityException,
   type AvailabilityQuery,
   type CreateException,
+  type CreateProvider,
   type ExceptionCreated,
   type Provider,
   type ProviderAvailability,
   type ReplaceAvailability,
 } from '@wardline/contracts';
-import type { Db, Prisma } from '@wardline/db';
+import { Prisma, type Db } from '@wardline/db';
 import { AuditService } from '../../platform/audit';
 import type { TenantContext } from '../../platform/context';
 import { Database } from '../../platform/database';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/problem';
 import { grantOf, reaches } from './access';
 import { endFromDbTime, endToDbTime, fromDbDate, fromDbTime, toDbDate, toDbTime } from './columns';
-import { clinicsOf, holdsRoleAt, todayAt, worksAt, zonesOf } from './directory';
+import { clinicsOf, holdsRoleAt, staffMember, todayAt, worksAt, zonesOf } from './directory';
 import { lockProvider, type LockedProvider } from './scheduling.sql';
 
 type BlockRow = Prisma.ProviderAvailabilityGetPayload<object>;
@@ -69,6 +70,43 @@ export class AvailabilityService {
       ...row,
       displayName: staffMember.displayName,
     }));
+  }
+
+  /**
+   * Makes a staff member bookable. A clinic admin does it for someone who is a physician or a
+   * nurse at a clinic that admin runs.
+   */
+  async addProvider(ctx: TenantContext, { staffMemberId }: CreateProvider): Promise<Provider> {
+    const db = this.db.for(ctx);
+    const person = await staffMember(db, staffMemberId);
+    if (!person) throw notFound('staff-member');
+    const grant = grantOf(ctx, 'provider:manage');
+    const roles = person.roles.filter(({ clinicId }) => reaches(grant, clinicId));
+    if (roles.length === 0) {
+      await this.audit.record(ctx, db, {
+        action: 'provider:manage',
+        resourceType: 'staff-member',
+        resourceId: staffMemberId,
+        outcome: 'denied',
+      });
+      throw forbidden();
+    }
+    if (!roles.some(({ role }) => role === 'physician' || role === 'nurse')) {
+      throw unprocessable(schedulingProblem.notAClinician);
+    }
+    try {
+      const { id } = await db.provider.create({
+        data: { clinicGroupId: ctx.clinicGroupId, staffMemberId },
+        select: { id: true },
+      });
+      return { id, staffMemberId, displayName: person.displayName };
+    } catch (error) {
+      // The database allows one provider for each staff member.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw conflict(schedulingProblem.alreadyAProvider);
+      }
+      throw error;
+    }
   }
 
   /** A provider's hours, at one clinic or at every clinic the caller may see. */

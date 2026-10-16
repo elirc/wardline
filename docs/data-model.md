@@ -87,8 +87,9 @@ erDiagram
 ```
 
 - `providers`: one row for each staff member who can be booked, whatever the number of clinics
-  they work at. `version` goes up with every change of their weekly hours. Booking locks this
-  row ([ADR 5](adr/0005-booking-and-time.md)), and so does a change to the provider's hours or
+  they work at. A clinic admin adds it for a physician or a nurse. `version` goes up with every
+  change of their weekly hours. Booking locks this row
+  ([ADR 5](adr/0005-booking-and-time.md)), and so does a change to the provider's hours or
   exceptions.
 - `provider_availability`: `clinic_id`, `weekday`, `starts_local`, `ends_local`, `capacity`,
   `valid_from`, `valid_to`. `capacity` is usually 1. A vaccination session might be 4. Weekday 1

@@ -15,10 +15,14 @@ export const schedulingProblem = {
   invalidTransition: 'invalid-transition',
   /** 409: the row changed since it was read. Read it again. */
   versionConflict: 'version-conflict',
+  /** 409: the staff member can already be booked. */
+  alreadyAProvider: 'already-a-provider',
   /** 409: another appointment type in the group already has this name. */
   nameTaken: 'appointment-type-name-taken',
   /** 422: the time is in the past, inside an exception or outside the provider's hours. */
   outsideAvailability: 'outside-availability',
+  /** 422: the staff member is neither a physician nor a nurse at a clinic the caller runs. */
+  notAClinician: 'not-a-clinician',
   /** 422: the provider holds no role at this clinic. */
   providerNotAtClinic: 'provider-not-at-clinic',
   /** 422: patients cannot book this type themselves. */
@@ -60,6 +64,13 @@ export const providersQuery = z.object({ clinicId: id });
 export type ProvidersQuery = z.infer<typeof providersQuery>;
 export const providerList = z.object({ items: z.array(provider) });
 export type ProviderList = z.infer<typeof providerList>;
+
+/**
+ * POST /providers makes a staff member bookable. Answers 201 with the provider. The person
+ * must be a physician or a nurse at a clinic where the caller is an admin.
+ */
+export const createProvider = z.object({ staffMemberId: id });
+export type CreateProvider = z.infer<typeof createProvider>;
 
 // Availability
 
