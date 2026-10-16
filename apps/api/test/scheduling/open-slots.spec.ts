@@ -242,3 +242,45 @@ describe('open slots when the clocks change', () => {
     ]);
   });
 });
+
+describe('open slots where the clocks change at midnight', () => {
+  const SANTIAGO = 'America/Santiago';
+  // Saturdays, in blocks that run to the end of the day.
+  const evening = block(6, '22:00', '24:00');
+
+  it('offer the repeated last hour of the day once', () => {
+    // On 4 April 2026, 24:00 becomes 23:00, so the day has 25 hours.
+    const day = { zone: SANTIAGO, from: '2026-04-04', to: '2026-04-04', blocks: [evening] };
+    expect(times({ ...day, minutes: 60 })).toEqual(['2026-04-04 22:00', '2026-04-04 23:00']);
+    expect(openSlots(search({ ...day, minutes: 60 })).map((slot) => slot.endsAt)).toEqual([
+      '2026-04-05T02:00:00.000Z',
+      '2026-04-05T03:00:00.000Z',
+    ]);
+    expect(times({ ...day, minutes: 30 })).toEqual([
+      '2026-04-04 22:00',
+      '2026-04-04 22:30',
+      '2026-04-04 23:00',
+      '2026-04-04 23:30',
+    ]);
+  });
+
+  it('let a slot end at midnight on the night the next hour is skipped', () => {
+    // On 5 September 2026, 24:00 becomes 01:00 on the 6th.
+    const day = { zone: SANTIAGO, from: '2026-09-05', to: '2026-09-05', blocks: [evening] };
+    expect(starts({ ...day, minutes: 60 })).toEqual([
+      '2026-09-06T02:00:00.000Z',
+      '2026-09-06T03:00:00.000Z',
+    ]);
+    expect(openSlots(search({ ...day, minutes: 60 })).at(-1)?.endsAt).toBe(
+      '2026-09-06T04:00:00.000Z',
+    );
+  });
+
+  it('skip the first hour of the day that has none', () => {
+    const morning = block(7, '00:00', '02:00');
+    const day = { zone: SANTIAGO, from: '2026-09-06', to: '2026-09-06', blocks: [morning] };
+    expect(times({ ...day, minutes: 60 })).toEqual(['2026-09-06 01:00']);
+    expect(starts({ ...day, minutes: 60 })).toEqual(['2026-09-06T04:00:00.000Z']);
+    expect(times({ ...day, minutes: 120 })).toEqual([]);
+  });
+});
