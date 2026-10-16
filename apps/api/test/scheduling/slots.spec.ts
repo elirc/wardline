@@ -176,6 +176,101 @@ describe('slot search', () => {
     expect(response.body.items).toEqual([]);
   });
 
+  describe('when a provider’s role changes', () => {
+    const everyDay = async (providerId: string) => {
+      for (const weekday of [1, 2, 3, 4, 5]) {
+        await setHours(providerId, hours(weekday, block('09:00', '09:20')));
+      }
+    };
+    const role = (data: object) =>
+      t.prisma.staffAssignment.updateMany({
+        where: { staffMemberId: w.staff.physician.staffMember.id },
+        data,
+      });
+    const datesOf = async () => {
+      const response = await as(w.as.front_desk)
+        .get(slots({ to: addDays(monday, 4) }))
+        .expect(200);
+      return (response.body.items as { localDate: string }[]).map((slot) => slot.localDate);
+    };
+
+    it('offers nothing with someone who became an admin and is no longer a nurse', async () => {
+      const nurse = await t.make.staff(w.group, [{ clinic: w.north, role: 'nurse' }]);
+      const promoted = await t.make.provider(nurse.staffMember);
+      await setHours(promoted.id, hours(1, block('09:00', '10:00')));
+      const search = () =>
+        as(w.as.front_desk)
+          .get(slots({ providerId: promoted.id }))
+          .expect(200);
+      expect(timesOf((await search()).body)).toEqual(['09:00', '09:20', '09:40']);
+
+      // A promotion: the nurse role ends, and a row for the new role begins.
+      await t.prisma.staffAssignment.updateMany({
+        where: { staffMemberId: nurse.staffMember.id },
+        data: { endsOn: new Date('2026-01-31') },
+      });
+      await t.prisma.staffAssignment.create({
+        data: {
+          clinicGroupId: w.group.id,
+          staffMemberId: nurse.staffMember.id,
+          clinicId: w.north.id,
+          role: 'clinic_admin',
+          startsOn: new Date('2026-02-01'),
+        },
+      });
+      expect((await search()).body.items).toEqual([]);
+      const list = await as(w.as.front_desk)
+        .get(`/api/v1/providers?clinicId=${w.north.id}`)
+        .expect(200);
+      expect(list.body.items.map((p: { id: string }) => p.id)).toEqual([w.provider.id]);
+    });
+
+    it('offers slots up to the last day of a role that ends inside the range', async () => {
+      await everyDay(w.provider.id);
+      await role({ endsOn: new Date(addDays(monday, 1)) });
+      expect(await datesOf()).toEqual([monday, addDays(monday, 1)]);
+    });
+
+    it('offers slots from the first day of a role that begins inside the range', async () => {
+      await role({ startsOn: new Date(addDays(monday, 3)) });
+      // Hours can be entered before the first day.
+      await everyDay(w.provider.id);
+      expect(await datesOf()).toEqual([addDays(monday, 3), addDays(monday, 4)]);
+    });
+
+    it('offers nothing where the provider only helps at the desk', async () => {
+      // A nurse at the south clinic, made a provider there, who helps at the desk here.
+      const both = await t.make.staff(w.group, [
+        { clinic: w.south, role: 'nurse' },
+        { clinic: w.north, role: 'front_desk' },
+      ]);
+      const provider = await t.make.provider(both.staffMember);
+      const { version } = await t.prisma.provider.findUniqueOrThrow({ where: { id: provider.id } });
+      const refused = await as(w.as.clinic_admin)
+        .put(`/api/v1/providers/${provider.id}/availability`)
+        .send({ ...hours(1, block('09:00', '10:00')), version });
+      expect(refused.status).toBe(422);
+      expect(refused.body.code).toBe('provider-not-at-clinic');
+
+      // Hours that are in the table all the same, from a time when the role was different.
+      await t.prisma.providerAvailability.create({
+        data: {
+          clinicGroupId: w.group.id,
+          providerId: provider.id,
+          clinicId: w.north.id,
+          weekday: 1,
+          startsLocal: new Date('1970-01-01T09:00:00Z'),
+          endsLocal: new Date('1970-01-01T10:00:00Z'),
+          capacity: 1,
+          validFrom: new Date('2020-01-06'),
+        },
+      });
+      const response = await as(w.as.front_desk).get(slots({ providerId: provider.id }));
+      expect(response.status).toBe(200);
+      expect(response.body.items).toEqual([]);
+    });
+  });
+
   it('keeps each clinic’s hours to that clinic', async () => {
     await t.prisma.staffAssignment.create({
       data: {

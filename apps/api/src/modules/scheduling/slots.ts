@@ -7,6 +7,7 @@ import {
   type LocalDate,
   type LocalTime,
 } from '@wardline/time';
+import { covers, type ClinicalPeriod } from './directory';
 
 /** Hours a provider works every week at the clinic that is being searched. */
 export interface WeeklyBlock {
@@ -35,6 +36,8 @@ export interface SlotSearch {
   minutes: number;
   now: Date;
   blocks: readonly WeeklyBlock[];
+  /** When each provider is a physician or a nurse at the clinic, by provider ID. */
+  working: ReadonlyMap<string, readonly ClinicalPeriod[]>;
   exceptions: readonly Busy[];
   /** Appointments that hold a place, at any clinic: a provider is one person. */
   booked: readonly Busy[];
@@ -51,8 +54,9 @@ function byProvider(list: readonly Busy[]): Map<string, Busy[]> {
 }
 
 /**
- * The slots that can still be booked (ADR 5): inside a block that is valid on the day, in the
- * future, outside every exception, and with a place left. A booking takes a place in every
+ * The slots that can still be booked (ADR 5): inside a block that is valid on the day, on a day
+ * when the provider is a physician or a nurse at the clinic, in the future, outside every
+ * exception, and with a place left. A booking takes a place in every
  * slot it overlaps, even partly.
  */
 export function openSlots(search: SlotSearch): Slot[] {
@@ -67,7 +71,8 @@ export function openSlots(search: SlotSearch): Slot[] {
       const applies =
         block.weekday === weekday &&
         block.validFrom <= date &&
-        (block.validTo === null || date <= block.validTo);
+        (block.validTo === null || date <= block.validTo) &&
+        covers(search.working.get(block.providerId), date);
       if (!applies) continue;
       const away = exceptions.get(block.providerId) ?? [];
       const taken = booked.get(block.providerId) ?? [];

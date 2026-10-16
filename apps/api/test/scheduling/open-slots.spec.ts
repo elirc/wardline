@@ -37,6 +37,10 @@ const search = (more: Partial<SlotSearch>): SlotSearch => ({
   minutes: 30,
   now: new Date('2026-01-01T00:00:00Z'),
   blocks: [],
+  working: new Map([
+    [DR_A, [{ startsOn: '2020-01-01', endsOn: null }]],
+    [DR_B, [{ startsOn: '2020-01-01', endsOn: null }]],
+  ]),
   exceptions: [],
   booked: [],
   ...more,
@@ -95,6 +99,28 @@ describe('open slots', () => {
       '2026-10-12 13:00',
       '2026-10-14 15:00',
     ]);
+  });
+
+  it('are offered only on days when the provider is a physician or a nurse at the clinic', () => {
+    const daily = [1, 2, 3, 4, 5].map((weekday) => block(weekday, '09:00', '09:30'));
+    const week = { blocks: daily, from: '2026-10-05', to: '2026-10-09' };
+    const dates = (periods: { startsOn: string; endsOn: string | null }[]) =>
+      openSlots(search({ ...week, working: new Map([[DR_A, periods]]) })).map((s) => s.localDate);
+
+    // The last day counts, and so does the first.
+    expect(dates([{ startsOn: '2020-01-01', endsOn: '2026-10-06' }])).toEqual([
+      '2026-10-05',
+      '2026-10-06',
+    ]);
+    expect(dates([{ startsOn: '2026-10-08', endsOn: null }])).toEqual(['2026-10-08', '2026-10-09']);
+    // One role ended and another began later, with a gap between them.
+    const twice = [
+      { startsOn: '2020-01-01', endsOn: '2026-10-05' },
+      { startsOn: '2026-10-09', endsOn: null },
+    ];
+    expect(dates(twice)).toEqual(['2026-10-05', '2026-10-09']);
+    expect(dates([])).toEqual([]);
+    expect(openSlots(search({ ...week, working: new Map() }))).toEqual([]);
   });
 
   it('are ordered by start, then by provider', () => {
