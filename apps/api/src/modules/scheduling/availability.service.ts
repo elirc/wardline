@@ -94,9 +94,18 @@ export class AvailabilityService {
       throw unprocessable(schedulingProblem.notAClinician);
     }
     try {
-      const { id } = await db.provider.create({
-        data: { clinicGroupId: ctx.clinicGroupId, staffMemberId },
-        select: { id: true },
+      const id = await this.db.transaction(ctx, async (tx) => {
+        const provider = await tx.provider.create({
+          data: { clinicGroupId: ctx.clinicGroupId, staffMemberId },
+          select: { id: true },
+        });
+        // Who made this person bookable, kept like the other changes to staff.
+        await this.audit.record(ctx, tx, {
+          action: 'provider:manage',
+          resourceType: 'staff-member',
+          resourceId: staffMemberId,
+        });
+        return provider.id;
       });
       return { id, staffMemberId, displayName: person.displayName };
     } catch (error) {
