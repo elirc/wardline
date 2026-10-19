@@ -1,4 +1,4 @@
-import type { Db } from '@wardline/db';
+import type { Db, Prisma } from '@wardline/db';
 import { localDateAt, type LocalDate } from '@wardline/time';
 import { notFound } from '../../platform/problem';
 import { fromDbDate } from './columns';
@@ -156,4 +156,38 @@ export async function clinicsOf(
     ({ endsOn, clinic }) => !endsOn || fromDbDate(endsOn) >= localDateAt(now, clinic.timeZone),
   );
   return [...new Set(current.map(({ clinicId }) => clinicId))];
+}
+
+// The same goes for patients, which belong to Records. Whether somebody may reach a patient
+// is always asked of PatientAccess. What is read here is the little a schedule shows.
+
+/** What a schedule shows of a patient: the name and the record number. */
+export const PATIENT_LABEL = {
+  id: true,
+  givenName: true,
+  familyName: true,
+  recordNumber: true,
+} satisfies Prisma.PatientSelect;
+
+/** Whether a patient can be given appointments at a clinic. Null for an unknown patient. */
+export async function bookableAt(
+  db: Db,
+  clinicGroupId: string,
+  patientId: string,
+  clinicId: string,
+): Promise<{ active: boolean; registered: boolean } | null> {
+  const patient = await db.patient.findFirst({
+    where: { id: patientId, clinicGroupId },
+    select: {
+      status: true,
+      mergedIntoId: true,
+      clinics: { where: { clinicId }, select: { id: true } },
+    },
+  });
+  if (!patient) return null;
+  return {
+    // A merged record is a duplicate. Its appointments belong on the record that survives.
+    active: patient.status === 'active' && patient.mergedIntoId === null,
+    registered: patient.clinics.length > 0,
+  };
 }

@@ -22,6 +22,10 @@ Option 4. `reserveSlot` runs inside the caller's transaction. It takes `FOR NO K
 the provider row, compares overlapping appointments with the session's capacity, and then
 writes. Every path that creates or moves an appointment goes through it.
 
+A move between two providers locks both, lower ID first, and then the row of the appointment
+that moves. Nothing asks for a provider's lock while it holds an appointment's row, so two
+moves that cross wait for each other and neither is stopped as a deadlock.
+
 For time:
 
 - Appointments are stored as UTC moments.
@@ -36,5 +40,7 @@ For time:
 
 - Bookings for one provider queue behind each other. Each holds the lock for milliseconds, and
   bookings for different providers do not wait.
-- The rule depends on every path using `reserveSlot`. A direct insert is not stopped.
+- The rule depends on every path using `reserveSlot`. A lint rule refuses any other insert in
+  the API, and a reserved slot is filled once, in its own transaction. Raw SQL and other
+  programs are not stopped.
 - Time code has one home, with tests on both clock changes in more than one zone.
