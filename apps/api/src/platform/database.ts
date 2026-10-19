@@ -82,6 +82,14 @@ export class Database implements OnApplicationShutdown {
     }
   }
 
+  /**
+   * Whether `tx` is inside a transaction that `transaction` opened. A row lock lasts only that
+   * long, so code that relies on one asks first.
+   */
+  inTransaction(tx: Db): boolean {
+    return this.keeping.has(tx);
+  }
+
   async onApplicationShutdown() {
     await this.unscoped.$disconnect();
   }

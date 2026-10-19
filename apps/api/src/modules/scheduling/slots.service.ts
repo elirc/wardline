@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { schedulingProblem, type SlotList, type SlotsQuery } from '@wardline/contracts';
-import type { Db } from '@wardline/db';
 import { dayBounds } from '@wardline/time';
 import type { TenantContext } from '../../platform/context';
 import { Database } from '../../platform/database';
@@ -8,7 +7,8 @@ import { forbidden, notFound, unprocessable } from '../../platform/problem';
 import { grantOf, reaches } from './access';
 import { endFromDbTime, fromDbDate, fromDbTime, toDbDate } from './columns';
 import { clinicalPeriods, zoneOf } from './directory';
-import { openSlots, type Busy } from './slots';
+import { placesTaken } from './scheduling.sql';
+import { openSlots } from './slots';
 
 /** Finds the times that can still be booked. */
 @Injectable()
@@ -84,7 +84,11 @@ export class SlotsService {
       },
       select: { providerId: true, startsAt: true, endsAt: true },
     });
-    const booked = await this.booked(db, providerIds, range);
+    // Appointments at any clinic count: a provider is one person.
+    const booked = await placesTaken(db, ctx.clinicGroupId, providerIds, {
+      startsAt: range.start,
+      endsAt: range.end,
+    });
 
     return {
       timeZone: zone,
@@ -100,18 +104,5 @@ export class SlotsService {
         booked,
       }),
     };
-  }
-
-  /**
-   * The appointments that hold a place with these providers in the range, at any clinic.
-   * This is the only place where slot search learns what is taken. Nothing can be booked
-   * until the appointments table exists, so for now nothing is.
-   */
-  private booked(
-    _db: Db,
-    _providerIds: readonly string[],
-    _range: { start: Date; end: Date },
-  ): Promise<Busy[]> {
-    return Promise.resolve([]);
   }
 }

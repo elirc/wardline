@@ -9,6 +9,12 @@ const rawSql = {
   message: 'Raw SQL skips tenant scoping. Put it in a *.sql.ts file (ADR 2).',
 };
 
+const unreservedSlot = {
+  selector:
+    'CallExpression[callee.object.property.name="appointment"][callee.property.name=/^(create|upsert)/]',
+  message: 'Only SlotReservations.fill writes an appointment, after reserveSlot (ADR 5).',
+};
+
 export default tseslint.config(
   { ignores: ['**/dist/**', '**/coverage/**', 'packages/db/src/generated/**'] },
   js.configs.recommended,
@@ -37,7 +43,11 @@ export default tseslint.config(
   {
     files: ['apps/api/src/**/*.ts'],
     ignores: ['**/*.sql.ts'],
-    rules: { 'no-restricted-syntax': ['error', rawSql] },
+    rules: { 'no-restricted-syntax': ['error', rawSql, unreservedSlot] },
+  },
+  {
+    files: ['apps/api/src/**/*.sql.ts'],
+    rules: { 'no-restricted-syntax': ['error', unreservedSlot] },
   },
   {
     files: ['scripts/**', 'packages/db/seed/**', 'e2e/**', '**/*.config.*'],
