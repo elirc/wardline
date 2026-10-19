@@ -1,3 +1,8 @@
+/**
+ * The schedule, seen from a computer that is not in the clinic's zone.
+ *
+ * @time-zone Asia/Tokyo
+ */
 import type { Me, Provider, ScheduledAppointment } from '@wardline/contracts';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -57,14 +62,10 @@ function start(path: string, routes: Record<string, (who: Me) => unknown>, who =
   return { system, asked, ...open(path) };
 }
 
-const savedZone = process.env.TZ;
-beforeAll(() => {
-  // This computer is in Tokyo, thirteen hours ahead of the clinic in winter.
-  process.env.TZ = 'Asia/Tokyo';
+it('runs on a computer in Tokyo, thirteen hours ahead of the clinic in winter', () => {
+  // The comment at the top of this file asks for it. Every test below depends on it.
   expect(new Date(2026, 0, 1).getTimezoneOffset()).toBe(-540);
-});
-afterAll(() => {
-  process.env.TZ = savedZone;
+  expect(new Date('2026-10-19T12:00:00.000Z').getHours()).toBe(21);
 });
 beforeEach(() => {
   localStorage.clear();
