@@ -1,4 +1,5 @@
 import type {
+  Appointment,
   AppointmentType,
   Clinic,
   ClinicGroup,
@@ -6,6 +7,7 @@ import type {
   Patient,
   Payer,
   PrismaClient,
+  Provider,
   StaffMember,
   StaffRole,
 } from '@wardline/db';
@@ -166,6 +168,73 @@ export function factories(prisma: PrismaClient) {
     ) {
       return prisma.appointmentType.create({
         data: { clinicGroupId: group.id, name: `Type ${next()}`, minutes: 20, ...data },
+      });
+    },
+
+    /**
+     * One weekly block of hours, written straight to the table: 09:00 to 17:00 for one patient
+     * at a time, unless the test says otherwise. Weekday 1 is Monday.
+     */
+    async availability(
+      provider: Pick<Provider, 'id' | 'clinicGroupId'>,
+      clinic: Pick<Clinic, 'id'>,
+      data: { weekday: number; startsLocal?: string; endsLocal?: string; capacity?: number },
+    ) {
+      const { weekday, startsLocal = '09:00', endsLocal = '17:00', capacity = 1 } = data;
+      return prisma.providerAvailability.create({
+        data: {
+          clinicGroupId: provider.clinicGroupId,
+          providerId: provider.id,
+          clinicId: clinic.id,
+          weekday,
+          // A `time` column travels as that time on 1 January 1970.
+          startsLocal: new Date(`1970-01-01T${startsLocal}:00Z`),
+          endsLocal: new Date(`1970-01-01T${endsLocal}:00Z`),
+          capacity,
+          validFrom: new Date('2020-01-01'),
+        },
+      });
+    },
+
+    /**
+     * An appointment, written straight to the table. Nothing is checked: not the provider's
+     * hours, not the places left. It starts tomorrow unless the test says when.
+     */
+    async appointment(
+      of: {
+        patient: Pick<Patient, 'id' | 'clinicGroupId'>;
+        clinic: Pick<Clinic, 'id'>;
+        provider: Pick<Provider, 'id'>;
+        type: Pick<AppointmentType, 'id' | 'minutes'>;
+      },
+      data: Partial<
+        Pick<
+          Appointment,
+          | 'startsAt'
+          | 'endsAt'
+          | 'status'
+          | 'cancelledReason'
+          | 'rescheduledFromId'
+          | 'bookedByAccountId'
+          | 'idempotencyKey'
+        >
+      > = {},
+    ) {
+      const startsAt =
+        data.startsAt ?? new Date(Math.ceil(Date.now() / 3_600_000 + 24) * 3_600_000);
+      return prisma.appointment.create({
+        data: {
+          clinicGroupId: of.patient.clinicGroupId,
+          patientId: of.patient.id,
+          clinicId: of.clinic.id,
+          providerId: of.provider.id,
+          typeId: of.type.id,
+          endsAt: new Date(startsAt.getTime() + of.type.minutes * 60_000),
+          // The database wants a reason on every cancelled row, and on no other.
+          cancelledReason: data.status === 'cancelled' ? 'Cancelled in a test' : null,
+          ...data,
+          startsAt,
+        },
       });
     },
   };

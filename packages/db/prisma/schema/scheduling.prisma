@@ -11,6 +11,7 @@ model Provider {
   staffMember  StaffMember             @relation(fields: [clinicGroupId, staffMemberId], references: [clinicGroupId, id], onDelete: Restrict)
   availability ProviderAvailability[]
   exceptions   AvailabilityException[]
+  appointments Appointment[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, staffMemberId])
@@ -84,7 +85,58 @@ model AppointmentType {
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   clinicGroup ClinicGroup @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
+  appointments Appointment[]
 
   @@unique([clinicGroupId, id])
   @@map("appointment_types")
+}
+
+enum AppointmentStatus {
+  booked
+  confirmed
+  checked_in
+  completed
+  cancelled
+  no_show
+
+  @@map("appointment_status")
+}
+
+/// A booked time. Rows are written only by SlotReservations, after reserveSlot. See ADR 5.
+model Appointment {
+  id                String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId     String            @map("clinic_group_id") @db.Uuid
+  patientId         String            @map("patient_id") @db.Uuid
+  clinicId          String            @map("clinic_id") @db.Uuid
+  providerId        String            @map("provider_id") @db.Uuid
+  typeId            String            @map("type_id") @db.Uuid
+  startsAt          DateTime          @map("starts_at") @db.Timestamptz(3)
+  endsAt            DateTime          @map("ends_at") @db.Timestamptz(3)
+  status            AppointmentStatus @default(booked)
+  /// The appointment this one replaced when it was moved. One appointment is moved once.
+  rescheduledFromId String?           @map("rescheduled_from_id") @db.Uuid
+  /// Set exactly when the status is cancelled. The database checks it.
+  cancelledReason   String?           @map("cancelled_reason")
+  /// Empty when a job made it. Not a foreign key, see "who did it" in docs/data-model.md.
+  bookedByAccountId String?           @map("booked_by_account_id") @db.Uuid
+  /// The Idempotency-Key of the request that booked it, so a repeat finds this row.
+  idempotencyKey    String?           @map("idempotency_key")
+  version           Int               @default(1)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  patient         Patient         @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic          Clinic          @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+  provider        Provider        @relation(fields: [clinicGroupId, providerId], references: [clinicGroupId, id], onDelete: Restrict)
+  type            AppointmentType @relation(fields: [clinicGroupId, typeId], references: [clinicGroupId, id], onDelete: Restrict)
+  rescheduledFrom Appointment?    @relation("AppointmentMove", fields: [clinicGroupId, rescheduledFromId], references: [clinicGroupId, id], onDelete: Restrict)
+  rescheduledTo   Appointment?    @relation("AppointmentMove")
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, rescheduledFromId])
+  @@unique([clinicGroupId, bookedByAccountId, idempotencyKey], map: "appointments_idempotency_key")
+  // A clinic's day. The index for a provider's overlapping bookings leaves out cancelled rows,
+  // which this file cannot say, so it is in the migration.
+  @@index([clinicGroupId, clinicId, startsAt])
+  @@map("appointments")
 }

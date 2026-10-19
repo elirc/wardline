@@ -13,7 +13,29 @@ export interface EventPayloads {
   'account.password-reset-requested': { accountId: string; invitation?: boolean };
   'staff.assignment-changed': { staffMemberId: string; clinicId: string };
   'patient.registered': { patientId: string; clinicId: string };
+  'appointment.booked': AppointmentEvent;
+  /**
+   * One event for a move, and no cancelled or booked event beside it. `appointmentId` is the
+   * new appointment. `previous` is the one it replaced, which is now cancelled.
+   */
+  'appointment.rescheduled': AppointmentEvent & { previous: AppointmentPlace };
+  'appointment.cancelled': AppointmentEvent;
+  'appointment.no-show': AppointmentEvent;
 }
+
+/** Where and when an appointment is. Moments are ISO strings in UTC. */
+export type AppointmentPlace = {
+  appointmentId: string;
+  providerId: string;
+  startsAt: string;
+  endsAt: string;
+};
+
+/**
+ * What every appointment event carries. The status is not here: an event can arrive late or
+ * twice, so a consumer that needs the status asks Scheduling for it.
+ */
+export type AppointmentEvent = AppointmentPlace & { patientId: string; clinicId: string };
 
 export type EventType = keyof EventPayloads;
 
