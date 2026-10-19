@@ -4,7 +4,7 @@
  * @time-zone Asia/Tokyo
  */
 import type { Me, Provider, ScheduledAppointment } from '@wardline/contracts';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { localDateAt, localTimeAt } from '@wardline/time';
 import { clinicSystem, dana, sam, type Person } from '../testing/clinic-system';
@@ -209,8 +209,8 @@ describe('the day view', () => {
     });
     const field = await screen.findByLabelText('Go to date');
     expect(field).toHaveValue('2026-10-19');
-    await userEvent.clear(field);
-    await userEvent.type(field, '2026-12-24');
+    // A date field hands over a whole date at once, when the last part is filled in.
+    fireEvent.change(field, { target: { value: '2026-12-24' } });
     expect(
       await screen.findByRole('heading', { name: 'Schedule for Thursday 24 December 2026' }),
     ).toBeVisible();
