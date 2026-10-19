@@ -65,6 +65,7 @@ model Clinic {
 
   providerAvailability   ProviderAvailability[]
   availabilityExceptions AvailabilityException[]
+  appointments           Appointment[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, name])

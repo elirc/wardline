@@ -102,7 +102,11 @@ erDiagram
 - `appointment_types`: `name`, `minutes`, `patient_bookable`, `version`. One list per clinic
   group. Names are unique among the types that are not deleted, whatever the case.
 - `appointments`: `starts_at`, `ends_at`, `status`, `rescheduled_from_id`, `cancelled_reason`,
-  `version`.
+  `booked_by_account_id`, `idempotency_key`, `version`. None is longer than a day. A reason is
+  set exactly when the status is cancelled. A move makes a new row that points at the old one,
+  and one appointment is moved once. The key is unique per account, so a repeated booking
+  request finds the row it made. Rows are written only after `reserveSlot`
+  ([ADR 5](adr/0005-booking-and-time.md)).
 - `waitlist_offers`: the slot, `expires_at`, `status`.
 - `reminders`: `channel`, `send_at`, `status`. Unique per appointment, channel and lead time.
 

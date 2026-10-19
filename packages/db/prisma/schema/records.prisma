@@ -47,6 +47,8 @@ model Patient {
   contacts   PatientContact[]
   policies   InsurancePolicy[]
 
+  appointments Appointment[]
+
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, recordNumber])
   @@unique([clinicGroupId, accountId])
