@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useClinic } from '../identity/clinic';
 import { useProviders, useSchedule } from './api';
 import { dayToShow, longDate } from './dates';
-import { AppointmentList, countOf, DateControls, ZoneNote } from './parts';
+import { AppointmentList, countOf, DateControls, LoadAgain, ZoneNote } from './parts';
 
 export function NoClinic() {
   return (
@@ -27,8 +27,11 @@ export function DaySchedulePage() {
   const zone = schedule.data?.timeZone ?? clinic.timeZone;
   const items = schedule.data?.items ?? [];
   const listed = new Set(providers.data?.map((provider) => provider.id));
-  // Somebody who can no longer be booked here may still have appointments on the day.
-  const others = items.filter((item) => !listed.has(item.providerId));
+  // Somebody who can no longer be booked here may still have appointments on the day. The
+  // schedule gives no name for them, and each still gets a column, so two days are not read as one.
+  const unlisted = [
+    ...new Set(items.map((item) => item.providerId).filter((id) => !listed.has(id))),
+  ];
   const failure = providers.error ?? schedule.error;
 
   return (
@@ -51,7 +54,8 @@ export function DaySchedulePage() {
           <p role="status">
             {clinic.name}, {longDate(date)}: {countOf(items)}.
           </p>
-          {providers.data.length === 0 && others.length === 0 && (
+          <LoadAgain busy={schedule.isFetching} onLoad={() => void schedule.refetch()} />
+          {providers.data.length === 0 && unlisted.length === 0 && (
             <EmptyState title="Nobody can be booked at this clinic yet" />
           )}
           <div className="wl-columns">
@@ -63,7 +67,17 @@ export function DaySchedulePage() {
                 items={items.filter((item) => item.providerId === provider.id)}
               />
             ))}
-            {others.length > 0 && <Column name="Other providers" items={others} />}
+            {unlisted.map((id, index) => (
+              <Column
+                key={id}
+                name={
+                  unlisted.length === 1
+                    ? 'Provider no longer listed'
+                    : `Provider no longer listed (${index + 1} of ${unlisted.length})`
+                }
+                items={items.filter((item) => item.providerId === id)}
+              />
+            ))}
           </div>
         </>
       )}

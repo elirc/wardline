@@ -1,10 +1,11 @@
 import { EmptyState, ErrorNotice, Loading, PageHeader, SelectField } from '@wardline/ui';
+import { useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useClinic } from '../identity/clinic';
 import { useProviders, useSchedule } from './api';
 import { dayToShow, longDate, weekOf } from './dates';
 import { NoClinic } from './DaySchedulePage';
-import { AppointmentList, countOf, DateControls, ZoneNote } from './parts';
+import { AppointmentList, countOf, DateControls, LoadAgain, ZoneNote } from './parts';
 
 /** One provider's week at the chosen clinic, Monday to Sunday on the clinic's calendar. */
 export function WeekSchedulePage() {
@@ -24,13 +25,19 @@ export function WeekSchedulePage() {
     { clinicId: clinic?.id ?? '', from: monday, to: sunday, providerId: provider?.id },
     provider !== undefined,
   );
+  const to = (day: string, who = provider?.id) =>
+    `/schedule/week?date=${day}${who ? `&provider=${who}` : ''}`;
+  const failure = providers.error ?? (provider ? schedule.error : null);
+  // The address names the provider whose week is shown, also when the one it asked for does
+  // not work at this clinic. A copied link then opens the same week for a colleague.
+  const settled = provider && provider.id !== asked ? to(date, provider.id) : undefined;
+  useEffect(() => {
+    if (settled) void navigate(settled, { replace: true });
+  }, [settled, navigate]);
   if (!clinic) return <NoClinic />;
 
   const zone = schedule.data?.timeZone ?? clinic.timeZone;
   const items = schedule.data?.items ?? [];
-  const to = (day: string, who = provider?.id) =>
-    `/schedule/week?date=${day}${who ? `&provider=${who}` : ''}`;
-  const failure = providers.error ?? (provider ? schedule.error : null);
 
   return (
     <>
@@ -69,6 +76,7 @@ export function WeekSchedulePage() {
             {provider.displayName} at {clinic.name}, {longDate(monday, false)} to {longDate(sunday)}
             : {countOf(items)}.
           </p>
+          <LoadAgain busy={schedule.isFetching} onLoad={() => void schedule.refetch()} />
           <div className="wl-columns">
             {days.map((day) => (
               <section key={day} className="wl-column" aria-label={longDate(day, false)}>

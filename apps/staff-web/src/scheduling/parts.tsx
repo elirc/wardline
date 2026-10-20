@@ -1,6 +1,7 @@
 import type { AppointmentStatus, ScheduledAppointment } from '@wardline/contracts';
 import { addDays, localTimeAt, type LocalDate } from '@wardline/time';
-import { Notice, TextField } from '@wardline/ui';
+import { Button, Form, Notice, TextField } from '@wardline/ui';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { browserZone, dayToShow } from './dates';
 
@@ -42,14 +43,34 @@ export function DateControls({ date, step, zone, to }: DateControlsProps) {
       {/* Not "Today", which is the name of the first page. */}
       <Link to={to(dayToShow(null, zone))}>Current {unit}</Link>
       <Link to={to(addDays(date, step))}>Next {unit}</Link>
+      {/* Starts again from the date that is shown, whenever that changes. */}
+      <GoToDate key={date} date={date} onGo={(day) => void navigate(to(day))} />
+    </nav>
+  );
+}
+
+/**
+ * Goes nowhere until the person says so, with Enter or the button. While a date is being
+ * typed the field holds other dates on the way, and each would be a load of its own.
+ */
+function GoToDate({ date, onGo }: { date: LocalDate; onGo: (date: LocalDate) => void }) {
+  const [typed, setTyped] = useState(date);
+  // An emptied or half-filled field is not a date to go to.
+  const go = () => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(typed) && typed !== date) onGo(typed);
+  };
+  return (
+    <Form className="wl-date-controls" onSubmit={go}>
       <TextField
         label="Go to date"
         type="date"
-        value={date}
-        // An emptied field is not a date to go to.
-        onChange={(event) => event.target.value && void navigate(to(event.target.value))}
+        value={typed}
+        onChange={(event) => setTyped(event.target.value)}
       />
-    </nav>
+      <Button type="submit" variant="secondary">
+        Go
+      </Button>
+    </Form>
   );
 }
 
@@ -78,6 +99,15 @@ export function AppointmentList({
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Reads the days again, for somebody who wants to see what changed since they opened them. */
+export function LoadAgain({ busy, onLoad }: { busy: boolean; onLoad: () => void }) {
+  return (
+    <Button variant="secondary" busy={busy} onClick={onLoad}>
+      Load again
+    </Button>
   );
 }
 
