@@ -1,16 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { registerPatientRequest, type RegisterPatientRequest } from '@wardline/contracts';
-import { Button, ErrorNotice, Form, Loading, Notice, PageHeader, SelectField } from '@wardline/ui';
+import {
+  Button,
+  ErrorNotice,
+  Form,
+  Loading,
+  Notice,
+  ON_REQUEST_ONLY,
+  PageHeader,
+  SelectField,
+} from '@wardline/ui';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useClinic } from '../identity/clinic';
-import {
-  ON_REQUEST_ONLY,
-  patientKey,
-  possibleDuplicates,
-  registerPatient,
-  searchPatients,
-} from './api';
+import { patientKey, possibleDuplicates, registerPatient, searchPatients } from './api';
 import {
   DemographicsFields,
   formatDate,
