@@ -1,7 +1,8 @@
 import type { ScheduledAppointment } from '@wardline/contracts';
 import { EmptyState, ErrorNotice, Loading, Notice, PageHeader } from '@wardline/ui';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { useClinic } from '../identity/clinic';
+import { useCan } from '../identity/session';
 import { useProviders, useSchedule } from './api';
 import { dayToShow, longDate } from './dates';
 import { AppointmentList, countOf, DateControls, LoadAgain, ZoneNote } from './parts';
@@ -18,6 +19,8 @@ export function NoClinic() {
 /** One day at the chosen clinic, with a column for each provider. */
 export function DaySchedulePage() {
   const { clinic } = useClinic();
+  const can = useCan();
+  const booked = (useLocation().state as { notice?: string } | null)?.notice === 'booked';
   const [params] = useSearchParams();
   const date = dayToShow(params.get('date'), clinic?.timeZone ?? 'UTC');
   const providers = useProviders(clinic?.id ?? '');
@@ -38,8 +41,16 @@ export function DaySchedulePage() {
     <>
       <PageHeader
         title={`Schedule for ${longDate(date)}`}
-        actions={<Link to={`/schedule/week?date=${date}`}>Week view</Link>}
+        actions={
+          <>
+            {can('appointment:book') && (
+              <Link to={`/schedule/book?date=${date}`}>Book an appointment</Link>
+            )}
+            <Link to={`/schedule/week?date=${date}`}>Week view</Link>
+          </>
+        }
       />
+      {booked && <Notice tone="success">The appointment is booked.</Notice>}
       <ZoneNote zone={zone} clinicName={clinic.name} />
       <DateControls date={date} step={1} zone={zone} to={(day) => `/schedule?date=${day}`} />
       {failure && (

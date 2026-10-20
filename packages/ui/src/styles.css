@@ -412,3 +412,29 @@ a {
 .wl-appointment-cancelled a {
   text-decoration: line-through;
 }
+
+/* Choices that are buttons: free times, and patients found. */
+.wl-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-slot {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-radius);
+  background: var(--wl-surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The chosen one is also announced as pressed, and gets a thicker edge as well as a colour. */
+.wl-slot[aria-pressed='true'] {
+  border: 3px solid var(--wl-accent);
+  font-weight: 600;
+}
