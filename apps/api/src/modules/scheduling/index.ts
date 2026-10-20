@@ -1,4 +1,5 @@
 export { AppointmentTypesService } from './appointment-types.service';
+export { AppointmentsService } from './appointments.service';
 export { AvailabilityService } from './availability.service';
 export {
   SlotReservations,

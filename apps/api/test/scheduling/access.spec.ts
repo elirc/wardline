@@ -1,15 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import { RequestMethod, type Type } from '@nestjs/common';
 import { MetadataScanner } from '@nestjs/core';
 import { POLICY, ROLES, type Permission, type Role } from '@wardline/permissions';
+import { addDays } from '@wardline/time';
 import type { Response } from 'supertest';
 import { SchedulingModule } from '../../src/modules/scheduling';
 import { startApp, type TenantContext, type TestApp } from '../app';
-import { block, clinicGroup, type World } from './world';
+import { bookingWorld, type BookingWorld } from './booking-world';
+import { block, clinicGroup } from './world';
 
 interface Fixture {
-  w: World;
+  w: BookingWorld;
   typeId: string;
   exceptionId: string;
+  /** Nora's appointment with the physician, still to come. */
+  appointmentId: string;
+  /** One of hers that began an hour ago. */
+  startedId: string;
 }
 
 interface Route {
@@ -17,11 +24,15 @@ interface Route {
   permission: Permission;
   /** The status when the role is allowed. */
   status: number;
+  /** Roles that hold the permission, and that this route still refuses. */
+  refuses?: readonly Role[];
   call(http: ReturnType<TestApp['http']>, fixture: Fixture): PromiseLike<Response>;
 }
 
 const TOMORROW = () => new Date(Date.now() + 86_400_000).toISOString();
 const NEXT_WEEK = () => new Date(Date.now() + 7 * 86_400_000).toISOString();
+/** A Monday after the exception that the fixture makes, when the physician works again. */
+const later = (w: BookingWorld, time: string) => w.at(time, addDays(w.monday, 7));
 
 /**
  * Every scheduling route, with the permission it needs. The provider in each call is the
@@ -106,6 +117,67 @@ const ROUTES: Route[] = [
     status: 204,
     call: (http, { typeId }) => http.delete(`/api/v1/appointment-types/${typeId}`),
   },
+  {
+    name: 'GET /appointments',
+    permission: 'appointment:read',
+    status: 200,
+    // A patient holds the permission for their own appointments, not for a clinic's day.
+    refuses: ['patient'],
+    call: (http, { w }) =>
+      http.get(`/api/v1/appointments?clinicId=${w.north.id}&from=${w.monday}&to=${w.monday}`),
+  },
+  {
+    name: 'GET /appointments/:id',
+    permission: 'appointment:read',
+    status: 200,
+    call: (http, { appointmentId }) => http.get(`/api/v1/appointments/${appointmentId}`),
+  },
+  {
+    name: 'GET /patients/:id/appointments',
+    permission: 'appointment:read',
+    status: 200,
+    call: (http, { w }) => http.get(`/api/v1/patients/${w.patient.id}/appointments`),
+  },
+  {
+    name: 'POST /appointments',
+    permission: 'appointment:book',
+    status: 201,
+    call: (http, { w }) =>
+      http
+        .post('/api/v1/appointments')
+        .set('Idempotency-Key', randomUUID())
+        .send(w.booking('10:00', { startsAt: later(w, '10:00') })),
+  },
+  {
+    name: 'POST /appointments/:id/reschedule',
+    permission: 'appointment:reschedule',
+    status: 201,
+    call: (http, { w, appointmentId }) =>
+      http
+        .post(`/api/v1/appointments/${appointmentId}/reschedule`)
+        .send({ version: 1, providerId: w.provider.id, startsAt: later(w, '11:00') }),
+  },
+  {
+    name: 'POST /appointments/:id/cancel',
+    permission: 'appointment:cancel',
+    status: 200,
+    call: (http, { appointmentId }) =>
+      http
+        .post(`/api/v1/appointments/${appointmentId}/cancel`)
+        .send({ version: 1, reason: 'Cannot come' }),
+  },
+  {
+    name: 'POST /appointments/:id/confirm',
+    permission: 'appointment:book',
+    status: 200,
+    call: (http, { appointmentId }) => http.post(`/api/v1/appointments/${appointmentId}/confirm`),
+  },
+  {
+    name: 'POST /appointments/:id/no-show',
+    permission: 'appointment:check-in',
+    status: 200,
+    call: (http, { startedId }) => http.post(`/api/v1/appointments/${startedId}/no-show`),
+  },
 ];
 
 const CASES = ROUTES.flatMap((route) => ROLES.map((role) => [route.name, role, route] as const));
@@ -115,9 +187,12 @@ describe('scheduling routes and the permissions matrix', () => {
   let caller: TenantContext | null = null;
 
   async function fixture(): Promise<Fixture> {
-    const w = await clinicGroup(t.make);
-    // Patients can book it themselves, so that they may search for its slots.
-    const type = await t.make.appointmentType(w.group, { patientBookable: true });
+    // Its appointment type can be booked by patients, so that they may search for its slots.
+    const w = await bookingWorld(t);
+    const { type } = w;
+    const of = { patient: w.patient, clinic: w.north, provider: w.provider, type };
+    const appointment = await t.make.appointment(of, { startsAt: new Date(w.at('09:00')) });
+    const started = await t.make.appointment(of, { startsAt: new Date(Date.now() - 3_600_000) });
     const exception = await t.prisma.availabilityException.create({
       data: {
         clinicGroupId: w.group.id,
@@ -128,7 +203,13 @@ describe('scheduling routes and the permissions matrix', () => {
         reason: 'Conference',
       },
     });
-    return { w, typeId: type.id, exceptionId: exception.id };
+    return {
+      w,
+      typeId: type.id,
+      exceptionId: exception.id,
+      appointmentId: appointment.id,
+      startedId: started.id,
+    };
   }
 
   /** What the tables hold, to show that a refused request changed nothing. */
@@ -138,6 +219,7 @@ describe('scheduling routes and the permissions matrix', () => {
     blocks: await t.prisma.providerAvailability.count(),
     exceptions: await t.prisma.availabilityException.count({ where: { deletedAt: null } }),
     types: await t.prisma.appointmentType.findMany({ orderBy: { id: 'asc' } }),
+    appointments: await t.prisma.appointment.findMany({ orderBy: { id: 'asc' } }),
   });
 
   beforeAll(async () => {
@@ -170,7 +252,10 @@ describe('scheduling routes and the permissions matrix', () => {
     caller = made.w.as[role];
     const response = await route.call(t.http(), made);
 
-    if (POLICY[route.permission].reach[role] !== 'none') {
+    if (route.refuses?.includes(role)) {
+      expect(response.status).toBe(403);
+      expect(await contents()).toEqual(before);
+    } else if (POLICY[route.permission].reach[role] !== 'none') {
       expect(response.status).toBe(route.status);
     } else {
       expect(response.status).toBe(403);

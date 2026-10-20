@@ -19,12 +19,18 @@ export const schedulingProblem = {
   alreadyAProvider: 'already-a-provider',
   /** 409: another appointment type in the group already has this name. */
   nameTaken: 'appointment-type-name-taken',
+  /** 409: this Idempotency-Key already booked something else. Use a new key for a new booking. */
+  keyReused: 'idempotency-key-reused',
   /** 422: the time is in the past, inside an exception or outside the provider's hours. */
   outsideAvailability: 'outside-availability',
   /** 422: the staff member is neither a physician nor a nurse at a clinic the caller runs. */
   notAClinician: 'not-a-clinician',
   /** 422: the provider holds no role at this clinic. */
   providerNotAtClinic: 'provider-not-at-clinic',
+  /** 422: the patient is not registered at the clinic of the appointment. */
+  patientNotAtClinic: 'patient-not-at-clinic',
+  /** 422: the patient's record is inactive, or was merged into another. */
+  patientNotActive: 'patient-not-active',
   /** 422: patients cannot book this type themselves. */
   notBookableOnline: 'not-bookable-online',
   /** 422: the exception has already ended. */
@@ -347,8 +353,12 @@ export const patientAppointments = page(appointment);
 export type PatientAppointments = z.infer<typeof patientAppointments>;
 
 /**
- * POST /appointments, with an Idempotency-Key header. Answers 201 with the appointment, 409
- * `slot-taken` or 422 `outside-availability`. The length comes from the type.
+ * POST /appointments, with an Idempotency-Key header of 1 to 200 printable characters. Answers
+ * 201 with the appointment, 409 `slot-taken` or 422 `outside-availability`. The length comes
+ * from the type, and the start is on the five-minute grid of the provider's hours.
+ *
+ * A repeat with the same key answers 201 with the appointment the first one made, as it is
+ * now. The same key for a different booking answers 409 `idempotency-key-reused`.
  */
 export const bookAppointment = z.object({
   patientId: id,
@@ -361,7 +371,8 @@ export type BookAppointment = z.infer<typeof bookAppointment>;
 
 /**
  * POST /appointments/:id/reschedule answers 201 with a new appointment that points at the old
- * one through `rescheduledFromId`. The old one is cancelled in the same step.
+ * one through `rescheduledFromId`. The old one is cancelled in the same step. The clinic, the
+ * type and the length stay as they were, and the new one waits to be confirmed again.
  */
 export const rescheduleAppointment = z.object({
   version: z.number().int(),

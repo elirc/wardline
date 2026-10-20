@@ -17,9 +17,12 @@ import type { TenantContext } from '../../platform/context';
 import { Database } from '../../platform/database';
 import { conflict, forbidden, notFound, unprocessable } from '../../platform/problem';
 import { grantOf, reaches } from './access';
+import { APPOINTMENT_PARTS, toScheduled } from './appointment-views';
 import { endFromDbTime, endToDbTime, fromDbDate, fromDbTime, toDbDate, toDbTime } from './columns';
 import { clinicalStaffAt, clinicsOf, staffMember, zonesOf } from './directory';
 import { lockProvider, type LockedProvider } from './scheduling.sql';
+
+const DAY_MS = 86_400_000;
 
 type BlockRow = Prisma.ProviderAvailabilityGetPayload<object>;
 type ExceptionRow = Prisma.AvailabilityExceptionGetPayload<object>;
@@ -195,9 +198,40 @@ export class AvailabilityService {
           createdByAccountId: 'accountId' in ctx.actor ? ctx.actor.accountId : null,
         },
       });
-      // Nothing can be booked yet, so nothing can be inside it.
-      return { ...toException(row), appointments: [] };
+      return { ...toException(row), appointments: await this.inside(ctx, tx, row) };
     });
+  }
+
+  /**
+   * The appointments that an exception leaves standing: those of the provider that still hold
+   * a place during it, at the clinic or, for one that covers all clinics, at each clinic where
+   * the caller may read appointments. Showing them is recorded like any other list.
+   */
+  private async inside(ctx: TenantContext, tx: Db, exception: ExceptionRow) {
+    const { providerId, clinicId, startsAt, endsAt } = exception;
+    const reach = grantOf(ctx, 'appointment:read');
+    const rows = await tx.appointment.findMany({
+      where: {
+        providerId,
+        clinicId: exception.allClinics ? undefined : clinicId,
+        status: { in: ['booked', 'confirmed'] },
+        // No appointment is longer than a day, so none that began earlier reaches in.
+        startsAt: { lt: endsAt, gt: new Date(startsAt.getTime() - DAY_MS) },
+        endsAt: { gt: startsAt },
+      },
+      include: APPOINTMENT_PARTS,
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+    });
+    const shown = rows.filter((row) => reaches(reach, row.clinicId));
+    if (shown.length > 0) {
+      await this.audit.record(ctx, tx, {
+        action: 'appointment:read',
+        resourceType: 'patient',
+        resourceIds: [...new Set(shown.map((row) => row.patientId))],
+        clinicId,
+      });
+    }
+    return shown.map(toScheduled);
   }
 
   async removeException(
