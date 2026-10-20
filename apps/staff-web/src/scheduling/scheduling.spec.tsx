@@ -4,7 +4,8 @@
  * @time-zone Asia/Tokyo
  */
 import type { Me, Provider, ScheduledAppointment } from '@wardline/contracts';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager, onlineManager } from '@tanstack/react-query';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { localDateAt, localTimeAt } from '@wardline/time';
 import { clinicSystem, dana, sam, type Person } from '../testing/clinic-system';
@@ -202,15 +203,21 @@ describe('the day view', () => {
 
   it('goes to a date that is typed in, and back to the current day', async () => {
     now('2026-10-20T15:00:00.000Z');
-    start('/schedule?date=2026-10-19', {
+    const { asked } = start('/schedule?date=2026-10-19', {
       [days('2026-10-19')]: listed(),
       [days('2026-12-24')]: listed(),
       [days('2026-10-20')]: listed(),
     });
     const field = await screen.findByLabelText('Go to date');
     expect(field).toHaveValue('2026-10-19');
-    // A date field hands over a whole date at once, when the last part is filled in.
-    fireEvent.change(field, { target: { value: '2026-12-24' } });
+    await userEvent.clear(field);
+    await userEvent.type(field, '2026-12-24');
+    // Typed, and not gone to yet: the person says when they are done.
+    expect(field).toHaveValue('2026-12-24');
+    expect(
+      screen.getByRole('heading', { name: 'Schedule for Monday 19 October 2026' }),
+    ).toBeVisible();
+    await userEvent.keyboard('{Enter}');
     expect(
       await screen.findByRole('heading', { name: 'Schedule for Thursday 24 December 2026' }),
     ).toBeVisible();
@@ -218,17 +225,93 @@ describe('the day view', () => {
     expect(
       await screen.findByRole('heading', { name: 'Schedule for Tuesday 20 October 2026' }),
     ).toBeVisible();
+    // One load for each day that somebody asked for, and none for dates on the way.
+    await screen.findByRole('region', { name: 'Dr Hale' });
+    expect(asked()).toEqual([days('2026-10-19'), days('2026-12-24'), days('2026-10-20')]);
+  });
+
+  it('goes to a typed date with the button too, and nowhere for half a date', async () => {
+    const { asked } = start('/schedule?date=2026-10-19', {
+      [days('2026-10-19')]: listed(),
+      [days('2026-10-23')]: listed(),
+    });
+    const field = await screen.findByLabelText('Go to date');
+    await userEvent.clear(field);
+    await userEvent.click(screen.getByRole('button', { name: 'Go' }));
+    await userEvent.type(field, '2026-10-23');
+    await userEvent.click(screen.getByRole('button', { name: 'Go' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Schedule for Friday 23 October 2026' }),
+    ).toBeVisible();
+    // The field follows the day that is shown.
+    expect(screen.getByLabelText('Go to date')).toHaveValue('2026-10-23');
+    await screen.findByRole('region', { name: 'Dr Hale' });
+    expect(asked()).toEqual([days('2026-10-19'), days('2026-10-23')]);
+  });
+
+  it('reads the day again only when somebody asks', async () => {
+    const { asked } = start('/schedule?date=2026-10-19', { [days('2026-10-19')]: listed() });
+    await screen.findByRole('region', { name: 'Dr Hale' });
+    expect(asked()).toHaveLength(1);
+    // A minute later, when the day on the screen counts as old.
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(asked()).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+      focusManager.setFocused(undefined);
+      onlineManager.setOnline(true);
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Load again' }));
+    await waitFor(() => expect(asked()).toHaveLength(2));
+  });
+
+  it('pins what the hour that happens twice looks like', async () => {
+    // On 1 November 2026 the clocks in Halifax go from two back to one. No clinic is open
+    // then. If one ever is, this is what its schedule says, and the day view needs more.
+    start('/schedule?date=2026-11-01', {
+      [days('2026-11-01')]: listed(
+        visit('2026-11-01T04:30:00.000Z', { type: { id: 't-2', name: 'Long visit', minutes: 45 } }),
+        visit('2026-11-01T05:30:00.000Z'),
+      ),
+    });
+    const items = within(await screen.findByRole('region', { name: 'Dr Hale' })).getAllByRole(
+      'listitem',
+    );
+    // Half past one before the change, until a quarter past one after it.
+    expect(items[0]).toHaveTextContent('01:30 to 01:15');
+    // Half past one again, an hour later.
+    expect(items[1]).toHaveTextContent('01:30 to 02:00');
   });
 
   it('keeps appointments of somebody who is no longer listed', async () => {
     start('/schedule?date=2026-10-19', {
       [days('2026-10-19')]: listed(visit('2026-10-19T12:00:00.000Z', { providerId: 'pr-gone' })),
     });
-    const others = await screen.findByRole('region', { name: 'Other providers' });
+    const others = await screen.findByRole('region', { name: 'Provider no longer listed' });
     expect(within(others).getByRole('listitem')).toHaveTextContent('09:00 to 09:30');
     expect(
       within(screen.getByRole('region', { name: 'Dr Hale' })).getByText('No appointments'),
     ).toBeVisible();
+  });
+
+  it('gives each unlisted provider a column, so that two days are not read as one', async () => {
+    start('/schedule?date=2026-10-19', {
+      [days('2026-10-19')]: listed(
+        visit('2026-10-19T12:00:00.000Z', { providerId: 'pr-gone' }),
+        visit('2026-10-19T12:00:00.000Z', { providerId: 'pr-left' }),
+        visit('2026-10-19T13:00:00.000Z', { providerId: 'pr-gone' }),
+      ),
+    });
+    const first = await screen.findByRole('region', { name: 'Provider no longer listed (1 of 2)' });
+    expect(within(first).getAllByRole('listitem')).toHaveLength(2);
+    const second = screen.getByRole('region', { name: 'Provider no longer listed (2 of 2)' });
+    expect(within(second).getAllByRole('listitem')).toHaveLength(1);
   });
 
   it('follows the chosen clinic', async () => {
@@ -333,6 +416,17 @@ describe('the week view', () => {
     expect(
       await screen.findByRole('heading', { name: 'Schedule for Tuesday 3 November 2026' }),
     ).toBeVisible();
+  });
+
+  it('puts the provider it shows into the address, when the one asked for is not here', async () => {
+    const { asked, router } = start('/schedule/week?date=2026-10-28&provider=pr-elsewhere', {
+      [WEEK]: listed(),
+    });
+    expect(await screen.findByLabelText('Provider')).toHaveDisplayValue('Dr Hale');
+    await waitFor(() =>
+      expect(router.state.location.search).toBe(`?date=2026-10-28&provider=${HALE.id}`),
+    );
+    expect(asked()).toEqual([WEEK]);
   });
 
   it('says so when nobody can be booked', async () => {
