@@ -116,6 +116,13 @@ their names in `withheld`.
 - Patients see open slots and a provider's weekly hours, not the full calendar or the times a
   provider is away. They can book only the appointment types marked as bookable online, and
   see no others.
+- For staff, `clinic` on the appointment rows means the clinic of the appointment, and the
+  patient has to be within their reach as well. A patient is booked only at a clinic where
+  they are registered.
+- A clinic's schedule is for staff. Patients read their own appointments one by one or as
+  their own list.
+- Confirming an appointment needs `appointment:book`. Recording a no-show needs
+  `appointment:check-in`, and is possible only after the start.
 - A physician changes their own hours and exceptions, at clinics where they are a physician.
 - Appointment types are one list for the whole clinic group. An admin of any of its clinics
   can change it.
