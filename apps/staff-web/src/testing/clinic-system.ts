@@ -86,7 +86,7 @@ export function clinicSystem(people: Person[] = [dana, sam], routes: Record<stri
   const wrongPasswords = new Map<Person, number>();
   let wrongCodes = 0;
   const links = new Map<string, Person>();
-  const requests: { call: string; body: unknown }[] = [];
+  const requests: { call: string; body: unknown; key?: string }[] = [];
 
   function answer(call: string, body: Record<string, string>): Answer {
     const [, token] = /^POST \/api\/v1\/password-resets\/(.+)$/.exec(call) ?? [];
@@ -150,7 +150,9 @@ export function clinicSystem(people: Person[] = [dana, sam], routes: Record<stri
   globalThis.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
     const call = `${init.method ?? 'GET'} ${url}`;
     const body: unknown = init.body ? JSON.parse(init.body as string) : undefined;
-    requests.push({ call, body });
+    // The key that makes a repeated booking or payment safe, when one was sent.
+    const key = (init.headers as Record<string, string> | undefined)?.['idempotency-key'];
+    requests.push({ call, body, key });
     if (!reachable) throw new TypeError('Failed to fetch');
     const [status, data] = answer(call, (body ?? {}) as Record<string, string>);
     const text = data === undefined ? '' : JSON.stringify(data);

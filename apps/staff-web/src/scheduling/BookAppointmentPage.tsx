@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useClinic } from '../identity/clinic';
 import { useCan } from '../identity/session';
-import { searchPatients, type SearchCriteria } from '../patients/api';
+import { ON_REQUEST_ONLY, searchPatients, type SearchCriteria } from '../patients/api';
 import { formatDate } from '../patients/fields';
 import { bookAppointment, slotGone, useAppointmentTypes, useProviders, useSlots } from './api';
 import { dayToShow, longDate } from './dates';
@@ -305,9 +305,7 @@ function PatientStep({ patient, onChoose }: PatientStepProps) {
     queryKey: ['patients', 'search-to-book', criteria],
     queryFn: () => searchPatients(criteria!),
     enabled: criteria !== undefined,
-    // Each search is an entry on the audit trail, so only when somebody asks (D125).
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    ...ON_REQUEST_ONLY,
   });
   if (patient) {
     return (
