@@ -86,9 +86,15 @@ export function PatientPage() {
         title={nameOf(record)}
         tabTitle="Patient"
         actions={
-          can('patient.history:read') && (
-            <Link to={`/patients/${id}/history`}>History of changes</Link>
-          )
+          <>
+            {/* The ID goes along, and nothing else about the patient. */}
+            {can('appointment:book') && record.status === 'active' && (
+              <Link to={`/schedule/book?patient=${id}`}>Book an appointment</Link>
+            )}
+            {can('patient.history:read') && (
+              <Link to={`/patients/${id}/history`}>History of changes</Link>
+            )}
+          </>
         }
       />
       {notice && <Notice tone="success">{NOTICES[notice]}</Notice>}

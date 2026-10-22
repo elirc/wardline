@@ -69,9 +69,9 @@ function start(routes: Record<string, Route>, who = desk, path = '/schedule/book
     ...routes,
   });
   system.signedIn(who);
-  open(path);
+  const { router } = open(path);
   const booked = () => system.requests.filter(({ call }) => call === BOOK);
-  return { system, booked };
+  return { system, booked, router };
 }
 
 async function choosePatient() {
@@ -81,8 +81,11 @@ async function choosePatient() {
     await screen.findByRole('button', { name: /^Ana Synthetic, born 9 March 1984/ }),
   );
 }
-const chooseType = async () =>
-  userEvent.selectOptions(await screen.findByLabelText('Appointment type'), 'Check-up, 30 minutes');
+async function chooseType() {
+  // The types are loaded after the page is there.
+  await screen.findByRole('option', { name: 'Check-up, 30 minutes' });
+  await userEvent.selectOptions(screen.getByLabelText('Appointment type'), 'Check-up, 30 minutes');
+}
 const confirm = () => userEvent.click(screen.getByRole('button', { name: 'Book appointment' }));
 
 // A quarter past nine on Monday 19 October at the clinic, and the evening of that day in Tokyo.
@@ -187,7 +190,7 @@ describe('booking an appointment', () => {
     await confirm();
 
     const notice = await screen.findByText(
-      /That time has just gone to somebody else, so nothing is booked/,
+      /That time has just gone to somebody else, so nothing has changed/,
     );
     expect(notice).toBeVisible();
     await waitFor(() => expect(notice.closest('[tabindex="-1"]')).toHaveFocus());
@@ -367,6 +370,60 @@ describe('booking an appointment', () => {
     start({}, viewer);
     expect(await screen.findByText('Your role cannot book appointments.')).toBeVisible();
     expect(screen.queryByLabelText('Patient name')).toBeNull();
+  });
+
+  it('starts with the patient when it is opened from their page, with only the ID in the address', async () => {
+    const record = {
+      id: 'p-1',
+      status: 'active',
+      version: 3,
+      clinics: [{ id: HARBOUR.id, name: 'Harbour Street' }],
+      identity: {
+        recordNumber: 'WL-000123',
+        givenName: 'Ana',
+        familyName: 'Synthetic',
+        preferredName: null,
+        dateOfBirth: '1984-03-09',
+      },
+      demographics: { sex: 'female', language: 'es' },
+      withheld: ['contact', 'insurance', 'allergies'],
+    };
+    const { router, booked } = start(
+      {
+        'GET /api/v1/patients/p-1': () => record,
+        [WEEK]: () => offered(NINE),
+        [BOOK]: (_who, body) => ({ id: 'ap-5', ...body }),
+      },
+      desk,
+      '/patients/p-1',
+    );
+    await userEvent.click(await screen.findByRole('link', { name: 'Book an appointment' }));
+    expect(
+      await screen.findByText(/^Still to choose: an appointment type, a time\./),
+    ).toBeVisible();
+    expect(screen.getByText('Ana Synthetic')).toBeVisible();
+    expect(router.state.location.pathname + router.state.location.search).toBe(
+      '/schedule/book?patient=p-1',
+    );
+    await chooseType();
+    await userEvent.click(await screen.findByRole('button', { name: '09:00, Dr Hale' }));
+    await confirm();
+    expect(await screen.findByText('The appointment is booked.')).toBeVisible();
+    expect((booked()[0]?.body as { patientId: string }).patientId).toBe('p-1');
+  });
+
+  it('lets somebody choose another patient than the one they came with', async () => {
+    start(
+      { 'GET /api/v1/patients/p-1': () => refuse(404, 'patient-not-found') },
+      desk,
+      '/schedule/book?patient=p-1',
+    );
+    expect(await screen.findByRole('alert')).toBeVisible();
+    await choosePatient();
+    expect(screen.getByText('Ana Synthetic')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Choose another patient' }));
+    expect(screen.getByLabelText('Patient name')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('is linked from the schedule for people who may book', async () => {
