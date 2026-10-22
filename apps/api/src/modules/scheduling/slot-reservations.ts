@@ -112,7 +112,10 @@ export class SlotReservations {
     if (ignore) {
       if (!moving) throw notFound('appointment');
       if (moving.version !== ignore.version) throw conflict(schedulingProblem.versionConflict);
-      if (!isUpcoming(moving.status)) throw conflict(schedulingProblem.invalidTransition);
+      // Once the start has passed, the appointment was held or missed. It is not moved.
+      if (!isUpcoming(moving.status) || moving.startsAt <= now) {
+        throw conflict(schedulingProblem.invalidTransition);
+      }
     }
 
     const outside = () => unprocessable(schedulingProblem.outsideAvailability);

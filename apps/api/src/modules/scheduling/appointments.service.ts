@@ -17,7 +17,7 @@ import type { EventType } from '@wardline/events';
 import type { Permission } from '@wardline/permissions';
 import { dayBounds } from '@wardline/time';
 import { PatientAccess, type PatientGrant } from '../patients';
-import { AuditService } from '../../platform/audit';
+import { AuditService, type AuditAction } from '../../platform/audit';
 import type { TenantContext } from '../../platform/context';
 import { decodeCursor, toPage } from '../../platform/cursor';
 import { Database } from '../../platform/database';
@@ -50,8 +50,18 @@ function lastOfPage(cursor: string): { startsAt: Date; id: string } {
   return { startsAt, id };
 }
 
+/**
+ * Once the start has passed, an appointment that was not checked in was missed. It can be
+ * checked in late or recorded as a no-show, and nothing else, so the no-show is not hidden.
+ */
+const notStarted = (now: Date) => (appointment: LockedAppointment) => {
+  if (appointment.startsAt <= now) throw conflict(schedulingProblem.invalidTransition);
+};
+
 interface StatusChange {
   permission: Permission;
+  /** What the audit log calls it, when that is not the permission. */
+  action?: AuditAction;
   to: AppointmentStatus;
   /** The version the caller was shown. Without one, a repeat of the same change is no error. */
   version?: number;
@@ -165,6 +175,9 @@ export class AppointmentsService {
       if (ctx.actor.kind === 'patient' && !old.type.patientBookable) {
         throw unprocessable(schedulingProblem.notBookableOnline);
       }
+      // A move writes a new appointment, so the record has to be one that can be booked.
+      const patient = await bookableAt(tx, ctx.clinicGroupId, old.patientId, old.clinicId);
+      if (!patient?.active) throw unprocessable(schedulingProblem.patientNotActive);
       const startsAt = new Date(start);
       // The length that was booked, whatever the type says today.
       const endsAt = new Date(startsAt.getTime() + old.endsAt.getTime() - old.startsAt.getTime());
@@ -202,10 +215,12 @@ export class AppointmentsService {
     });
   }
 
+  /** Until the start. After it, the appointment was held or missed, and says so. */
   cancel(
     ctx: TenantContext,
     appointmentId: string,
     { version, reason }: CancelAppointment,
+    now = new Date(),
   ): Promise<Appointment> {
     return this.change(ctx, appointmentId, {
       permission: 'appointment:cancel',
@@ -213,18 +228,25 @@ export class AppointmentsService {
       version,
       cancelledReason: reason,
       event: 'appointment.cancelled',
+      check: notStarted(now),
     });
   }
 
-  /** The patient is coming. Whoever may book may say so. */
-  confirm(ctx: TenantContext, appointmentId: string): Promise<Appointment> {
-    return this.change(ctx, appointmentId, { permission: 'appointment:book', to: 'confirmed' });
+  /** The patient is coming. Whoever may book may say so, until the start. */
+  confirm(ctx: TenantContext, appointmentId: string, now = new Date()): Promise<Appointment> {
+    return this.change(ctx, appointmentId, {
+      permission: 'appointment:book',
+      action: 'appointment:confirm',
+      to: 'confirmed',
+      check: notStarted(now),
+    });
   }
 
   /** The patient did not come. Only after the start, by the people who check patients in. */
   noShow(ctx: TenantContext, appointmentId: string, now = new Date()): Promise<Appointment> {
     return this.change(ctx, appointmentId, {
       permission: 'appointment:check-in',
+      action: 'appointment:no-show',
       to: 'no_show',
       event: 'appointment.no-show',
       check: ({ startsAt }) => {
@@ -322,7 +344,7 @@ export class AppointmentsService {
   private change(
     ctx: TenantContext,
     appointmentId: string,
-    { permission, to, version, cancelledReason, event, check }: StatusChange,
+    { permission, action = permission, to, version, cancelledReason, event, check }: StatusChange,
   ): Promise<Appointment> {
     const { clinicGroupId } = ctx;
     return this.db.transaction(ctx, async (tx) => {
@@ -347,7 +369,7 @@ export class AppointmentsService {
         include: APPOINTMENT_PARTS,
       });
       await this.audit.record(ctx, tx, {
-        action: permission,
+        action,
         resourceType: 'appointment',
         resourceId: appointmentId,
         ...grant.audit,

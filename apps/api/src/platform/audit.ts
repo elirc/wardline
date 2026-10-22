@@ -4,8 +4,14 @@ import { STAFF_ROLES, type Permission } from '@wardline/permissions';
 import type { TenantContext } from './context';
 import { Database } from './database';
 
+/**
+ * What was done. Usually the permission it needed. A change that is made under another
+ * change's permission has a name of its own here, so that the log tells the two apart.
+ */
+export type AuditAction = Permission | 'appointment:confirm' | 'appointment:no-show';
+
 export interface AuditEntry {
-  action: Permission;
+  action: AuditAction;
   resourceType: string;
   resourceId?: string;
   /** Every row a search or a list returned. */

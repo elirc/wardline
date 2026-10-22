@@ -155,6 +155,31 @@ describe('booking and cancelling', () => {
       await refused(w.booking('09:00'));
     });
 
+    describe('on the evening of a role’s last or first day, which is the next day in UTC', () => {
+      const role = (data: { startsOn?: Date; endsOn?: Date }) =>
+        t.prisma.staffAssignment.updateMany({
+          where: { staffMemberId: w.staff.physician.staffMember.id },
+          data,
+        });
+      const midnightUtc = (date: string) => new Date(`${date}T00:00:00Z`);
+      beforeEach(async () => {
+        await t.prisma.providerAvailability.updateMany({
+          data: { endsLocal: new Date('1970-01-01T22:00:00Z') },
+        });
+      });
+
+      it('books 20:00 on the last day of the role, by the clinic’s calendar', async () => {
+        await role({ endsOn: midnightUtc(w.monday) });
+        expect(w.at('20:00').slice(0, 10)).toBe(addDays(w.monday, 1));
+        await book(w.as.front_desk, w.booking('20:00')).expect(201);
+      });
+
+      it('refuses 20:00 on the day before the role starts', async () => {
+        await role({ startsOn: midnightUtc(addDays(w.monday, 1)) });
+        await refused(w.booking('20:00'));
+      });
+    });
+
     it('refuses a clinic where the provider is not a physician or a nurse', async () => {
       // Dr Abara also covers the front desk at the south clinic, and somebody gave them hours.
       await t.prisma.staffAssignment.create({
