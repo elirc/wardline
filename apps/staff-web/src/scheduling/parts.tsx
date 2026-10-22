@@ -6,7 +6,7 @@ import { Link, useNavigate } from 'react-router';
 import { browserZone, dayToShow } from './dates';
 
 /** Always shown as words. Colour and a line through the name only repeat them. */
-const STATUS_LABELS: Record<AppointmentStatus, string> = {
+export const STATUS_LABELS: Record<AppointmentStatus, string> = {
   booked: 'Booked',
   confirmed: 'Confirmed',
   checked_in: 'Checked in',
@@ -96,6 +96,13 @@ export function AppointmentList({
             {item.patient.recordNumber}, {item.type.name}
           </span>
           <span className="wl-status">{STATUS_LABELS[item.status]}</span>
+          <Link to={`/schedule/appointments/${item.id}`}>
+            Open
+            <span className="wl-hidden">
+              {' '}
+              the appointment of {item.patient.name} at {item.localTime}
+            </span>
+          </Link>
         </li>
       ))}
     </ol>
