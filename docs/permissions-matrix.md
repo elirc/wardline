@@ -122,7 +122,10 @@ their names in `withheld`.
 - A clinic's schedule is for staff. Patients read their own appointments one by one or as
   their own list.
 - Confirming an appointment needs `appointment:book`. Recording a no-show needs
-  `appointment:check-in`, and is possible only after the start.
+  `appointment:check-in`, and is possible only after the start. The audit log names them
+  `appointment:confirm` and `appointment:no-show`.
+- Once its start has passed, an appointment can no longer be cancelled, moved or confirmed,
+  by staff or by the patient. It is checked in, or recorded as a no-show.
 - A physician changes their own hours and exceptions, at clinics where they are a physician.
 - Appointment types are one list for the whole clinic group. An admin of any of its clinics
   can change it.
