@@ -20,7 +20,7 @@ model AuditEvent {
   sessionId         String?      @map("session_id") @db.Uuid
   clinicId          String?      @map("clinic_id") @db.Uuid
   patientId         String?      @map("patient_id") @db.Uuid
-  /// A permission name, such as "patient:read".
+  /// Usually a permission name, such as "patient:read". See AuditAction in the API.
   action            String
   resourceType      String       @map("resource_type")
   resourceId        String?      @map("resource_id") @db.Uuid

@@ -184,6 +184,19 @@ describe('rescheduling, confirming and no-shows', () => {
       expect(refused.body.code).toBe('not-bookable-online');
     });
 
+    it('refuses a record that became inactive, which can still be cancelled', async () => {
+      const old = await book('09:00');
+      await t.prisma.patient.update({ where: { id: w.patient.id }, data: { status: 'inactive' } });
+
+      const response = await move(w.as.front_desk, old.id, to('14:00'));
+      expect(response.status).toBe(422);
+      expect(response.body.code).toBe('patient-not-active');
+      expect(await row(old.id)).toMatchObject({ status: 'booked', version: 1 });
+      await change(w.as.front_desk, old.id, 'cancel')
+        .send({ version: 1, reason: 'Record closed' })
+        .expect(200);
+    });
+
     it('answers 404 for an appointment of another clinic group', async () => {
       const old = await book('09:00');
       const theirs = await bookingWorld(t);
@@ -239,6 +252,14 @@ describe('rescheduling, confirming and no-shows', () => {
       expect(again.body).toMatchObject({ status: 'confirmed', version: 2 });
       // Reminders ask Scheduling whether an appointment stands. Confirming is no event.
       expect(await eventTypes()).toEqual(['appointment.booked']);
+      // So the audit log is the record of who confirmed, under a name of its own.
+      const audits = await t.prisma.auditEvent.findMany({
+        where: { action: 'appointment:confirm' },
+      });
+      expect(audits).toMatchObject([
+        { resourceId: booked.id, patientId: w.patient.id, actorKind: 'patient' },
+      ]);
+      expect(await t.prisma.auditEvent.count({ where: { action: 'appointment:book' } })).toBe(1);
     });
 
     it('refuses an appointment that is cancelled', async () => {
@@ -250,6 +271,31 @@ describe('rescheduling, confirming and no-shows', () => {
       expect(response.status).toBe(409);
       expect(response.body.code).toBe('invalid-transition');
     });
+  });
+
+  describe('once the start has passed', () => {
+    it.each(['front_desk', 'patient'] as const)(
+      'the appointment is not cancelled, moved or confirmed by the %s',
+      async (who) => {
+        const missed = await started();
+        const cancelled = await change(w.as[who], missed.id, 'cancel').send({
+          version: 1,
+          reason: 'Could not come',
+        });
+        const moved = await move(w.as[who], missed.id, to('14:00'));
+        const confirmed = await change(w.as[who], missed.id, 'confirm');
+
+        for (const response of [cancelled, moved, confirmed]) {
+          expect(response.status).toBe(409);
+          expect(response.body.code).toBe('invalid-transition');
+        }
+        expect(await row(missed.id)).toMatchObject({ status: 'booked', version: 1 });
+        expect(await t.prisma.appointment.count()).toBe(1);
+        expect(await eventTypes()).toEqual([]);
+        // What is left is to say that the patient did not come.
+        await change(w.as.front_desk, missed.id, 'no-show').expect(200);
+      },
+    );
   });
 
   describe('a no-show', () => {
@@ -269,9 +315,12 @@ describe('rescheduling, confirming and no-shows', () => {
       await change(w.as.front_desk, missed.id, 'no-show').expect(200);
       expect(await eventTypes()).toEqual(['appointment.no-show']);
       const audits = await t.prisma.auditEvent.findMany({
-        where: { action: 'appointment:check-in' },
+        where: { action: 'appointment:no-show' },
       });
       expect(audits).toMatchObject([{ resourceId: missed.id, patientId: w.patient.id }]);
+      expect(await t.prisma.auditEvent.count({ where: { action: 'appointment:check-in' } })).toBe(
+        0,
+      );
     });
 
     it('is the end: the appointment cannot be cancelled, confirmed or moved afterwards', async () => {
