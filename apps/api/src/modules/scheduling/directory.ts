@@ -1,161 +1,108 @@
+import { Injectable } from '@nestjs/common';
 import type { Db, Prisma } from '@wardline/db';
 import { localDateAt, type LocalDate } from '@wardline/time';
+import type { TenantContext } from '../../platform/context';
 import { notFound } from '../../platform/problem';
-import { fromDbDate } from './columns';
-
-// What Scheduling needs to know about clinics and staff. These tables belong to Clinics, so
-// every such read is in this file and nowhere else in the module. They become calls to the
-// clinics service once it has merged (#7). It has to offer: a clinic's zone, display names for
-// a list of staff IDs, and the dates of the roles that people hold at a clinic.
-
-export interface ClinicZone {
-  id: string;
-  timeZone: string;
-}
-
-/** The IANA zones of these clinics. Unknown clinics are left out. */
-export function zonesOf(db: Db, clinicIds: readonly string[]): Promise<ClinicZone[]> {
-  return db.clinic.findMany({
-    where: { id: { in: [...clinicIds] } },
-    select: { id: true, timeZone: true },
-    orderBy: { id: 'asc' },
-  });
-}
-
-/** The clinic's IANA time zone. Fails with 404 for an unknown clinic. */
-export async function zoneOf(db: Db, clinicId: string): Promise<string> {
-  const [clinic] = await zonesOf(db, [clinicId]);
-  if (!clinic) throw notFound('clinic');
-  return clinic.timeZone;
-}
-
-/** Today's date on the clinic's own calendar. Fails with 404 for an unknown clinic. */
-export async function todayAt(db: Db, clinicId: string, now = new Date()): Promise<LocalDate> {
-  return localDateAt(now, await zoneOf(db, clinicId));
-}
+import { ClinicsService, StaffService, type ClinicZone } from '../clinics';
+import { CLINICAL, covers, notOver, type ClinicalPeriod } from './clinical';
 
 /**
- * An active staff member, with the roles they hold today or will hold later. Each role's last
- * day is read on its own clinic's calendar. Answers null for someone unknown or who has left.
+ * What Scheduling needs to know about clinics and staff (WL-27). Those tables belong to
+ * Clinics, so every question goes to its services, and this class is the one place in the
+ * module that asks. It adds Scheduling's own rule: which roles can be booked, and on which days.
  */
-export async function staffMember(db: Db, staffMemberId: string, now = new Date()) {
-  const found = await db.staffMember.findFirst({
-    where: { id: staffMemberId, status: 'active' },
-    select: {
-      displayName: true,
-      assignments: {
-        select: {
-          clinicId: true,
-          role: true,
-          endsOn: true,
-          clinic: { select: { timeZone: true } },
-        },
-      },
-    },
-  });
-  if (!found) return null;
-  const roles = found.assignments
-    .filter(
-      ({ endsOn, clinic }) => !endsOn || fromDbDate(endsOn) >= localDateAt(now, clinic.timeZone),
-    )
-    .map(({ clinicId, role }) => ({ clinicId, role }));
-  return { displayName: found.displayName, roles };
-}
+@Injectable()
+export class Directory {
+  constructor(
+    private readonly clinics: ClinicsService,
+    private readonly staff: StaffService,
+  ) {}
 
-/** The roles that see patients. Only someone who holds one at a clinic can be booked there. */
-const CLINICAL = ['physician', 'nurse'] as const;
-
-/** Local dates, both included, on which someone is a physician or a nurse at a clinic. */
-export interface ClinicalPeriod {
-  startsOn: LocalDate;
-  /** Empty while the role is open-ended. */
-  endsOn: LocalDate | null;
-}
-
-/** Whether one of the periods includes this date. */
-export function covers(periods: readonly ClinicalPeriod[] | undefined, date: LocalDate): boolean {
-  return (periods ?? []).some(
-    ({ startsOn, endsOn }) => startsOn <= date && (endsOn === null || date <= endsOn),
-  );
-}
-
-/** Whether one of the periods is running on this date or still to come. */
-const notOver = (periods: readonly ClinicalPeriod[] | undefined, date: LocalDate) =>
-  (periods ?? []).some(({ endsOn }) => endsOn === null || date <= endsOn);
-
-/**
- * When each active staff member is a physician or a nurse at the clinic, by staff member ID.
- * Someone with no such role there, or who has left, is not in the answer.
- */
-export async function clinicalPeriods(
-  db: Db,
-  clinicId: string,
-  staffMemberIds?: readonly string[],
-): Promise<Map<string, ClinicalPeriod[]>> {
-  const rows = await db.staffAssignment.findMany({
-    where: {
-      clinicId,
-      role: { in: [...CLINICAL] },
-      staffMember: { status: 'active' },
-      ...(staffMemberIds && { staffMemberId: { in: [...staffMemberIds] } }),
-    },
-    select: { staffMemberId: true, startsOn: true, endsOn: true },
-  });
-  const periods = new Map<string, ClinicalPeriod[]>();
-  for (const { staffMemberId, startsOn, endsOn } of rows) {
-    const period = { startsOn: fromDbDate(startsOn), endsOn: endsOn && fromDbDate(endsOn) };
-    periods.set(staffMemberId, [...(periods.get(staffMemberId) ?? []), period]);
+  /** The IANA zones of these clinics. Unknown clinics are left out. */
+  zonesOf(ctx: TenantContext, db: Db, clinicIds: readonly string[]): Promise<ClinicZone[]> {
+    return this.clinics.zonesOf(ctx, db, clinicIds);
   }
-  return periods;
-}
 
-/**
- * Whether the provider can be booked at the clinic on that local date: they are a physician or
- * a nurse there on the day. Slot search and booking both ask this, so that they agree.
- */
-export async function isBookable(
-  db: Db,
-  providerId: string,
-  clinicId: string,
-  date: LocalDate,
-): Promise<boolean> {
-  const provider = await db.provider.findUnique({
-    where: { id: providerId },
-    select: { staffMemberId: true },
-  });
-  if (!provider) return false;
-  const periods = await clinicalPeriods(db, clinicId, [provider.staffMemberId]);
-  return covers(periods.get(provider.staffMemberId), date);
-}
+  /** The clinic's IANA time zone. Fails with 404 for an unknown clinic. */
+  async zoneOf(ctx: TenantContext, db: Db, clinicId: string): Promise<string> {
+    const [clinic] = await this.clinics.zonesOf(ctx, db, [clinicId]);
+    if (!clinic) throw notFound('clinic');
+    return clinic.timeZone;
+  }
 
-/**
- * The staff who can be given hours at the clinic: a clinical role there that is running or
- * still to come, so that hours can be entered before someone's first day. Fails with 404 for
- * an unknown clinic.
- */
-export async function clinicalStaffAt(db: Db, clinicId: string): Promise<string[]> {
-  const today = await todayAt(db, clinicId);
-  const periods = await clinicalPeriods(db, clinicId);
-  return [...periods].filter(([, held]) => notOver(held, today)).map(([id]) => id);
-}
+  /** The names staff are shown by, by staff member ID. */
+  namesOf(ctx: TenantContext, db: Db, staffMemberIds: readonly string[]) {
+    return this.staff.namesOf(ctx, db, staffMemberIds);
+  }
 
-/**
- * The clinics where a staff member is a physician or a nurse, today or later. Each role's
- * last day is read on its own clinic's calendar.
- */
-export async function clinicsOf(
-  db: Db,
-  staffMemberId: string,
-  now = new Date(),
-): Promise<string[]> {
-  const assignments = await db.staffAssignment.findMany({
-    where: { staffMemberId, role: { in: [...CLINICAL] }, staffMember: { status: 'active' } },
-    select: { clinicId: true, endsOn: true, clinic: { select: { timeZone: true } } },
-  });
-  const current = assignments.filter(
-    ({ endsOn, clinic }) => !endsOn || fromDbDate(endsOn) >= localDateAt(now, clinic.timeZone),
-  );
-  return [...new Set(current.map(({ clinicId }) => clinicId))];
+  /**
+   * An active staff member, with the roles they hold today or will hold later. Answers null
+   * for someone unknown or who has left.
+   */
+  openRolesOf(ctx: TenantContext, db: Db, staffMemberId: string) {
+    return this.staff.openRolesOf(ctx, db, staffMemberId);
+  }
+
+  /** The clinics where a staff member is a physician or a nurse, today or later. */
+  async clinicsOf(ctx: TenantContext, db: Db, staffMemberId: string): Promise<string[]> {
+    const person = await this.staff.openRolesOf(ctx, db, staffMemberId);
+    const clinical = (person?.roles ?? []).filter(({ role }) => CLINICAL.includes(role));
+    return [...new Set(clinical.map(({ clinicId }) => clinicId))];
+  }
+
+  /**
+   * When each active staff member is a physician or a nurse at the clinic, by staff member ID.
+   * Someone with no such role there, or who has left, is not in the answer.
+   */
+  async clinicalPeriods(
+    ctx: TenantContext,
+    db: Db,
+    clinicId: string,
+    staffMemberIds?: readonly string[],
+  ): Promise<Map<string, ClinicalPeriod[]>> {
+    const held = await this.staff.rolesAt(ctx, db, clinicId, staffMemberIds);
+    const periods = new Map<string, ClinicalPeriod[]>();
+    for (const [staffMemberId, roles] of held) {
+      const clinical = roles.filter(({ role }) => CLINICAL.includes(role));
+      if (clinical.length === 0) continue;
+      periods.set(
+        staffMemberId,
+        clinical.map(({ startsOn, endsOn }) => ({ startsOn, endsOn })),
+      );
+    }
+    return periods;
+  }
+
+  /**
+   * Whether the provider can be booked at the clinic on that local date: they are a physician
+   * or a nurse there on the day. Slot search and booking both ask this, so that they agree.
+   */
+  async isBookable(
+    ctx: TenantContext,
+    db: Db,
+    providerId: string,
+    clinicId: string,
+    date: LocalDate,
+  ): Promise<boolean> {
+    const provider = await db.provider.findUnique({
+      where: { id: providerId },
+      select: { staffMemberId: true },
+    });
+    if (!provider) return false;
+    const periods = await this.clinicalPeriods(ctx, db, clinicId, [provider.staffMemberId]);
+    return covers(periods.get(provider.staffMemberId), date);
+  }
+
+  /**
+   * The staff who can be given hours at the clinic: a clinical role there that is running or
+   * still to come, so that hours can be entered before someone's first day. Fails with 404 for
+   * an unknown clinic.
+   */
+  async clinicalStaffAt(ctx: TenantContext, db: Db, clinicId: string): Promise<string[]> {
+    const today = localDateAt(new Date(), await this.zoneOf(ctx, db, clinicId));
+    const periods = await this.clinicalPeriods(ctx, db, clinicId);
+    return [...periods].filter(([, held]) => notOver(held, today)).map(([id]) => id);
+  }
 }
 
 // The same goes for patients, which belong to Records. Whether somebody may reach a patient

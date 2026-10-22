@@ -127,6 +127,9 @@ their names in `withheld`.
 - Once its start has passed, an appointment can no longer be cancelled, moved or confirmed,
   by staff or by the patient. It is checked in, or recorded as a no-show.
 - A physician changes their own hours and exceptions, at clinics where they are a physician.
+  An exception for all clinics (`allClinics`) is the provider's own to enter, wherever they
+  work. Anyone else needs `availability:update` at every clinic where the provider is a
+  physician or a nurse.
 - Appointment types are one list for the whole clinic group. An admin of any of its clinics
   can change it.
 - Whoever holds `availability:read` can list providers and appointment types, and search for

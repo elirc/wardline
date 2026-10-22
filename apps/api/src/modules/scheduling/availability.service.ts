@@ -19,7 +19,7 @@ import { conflict, forbidden, notFound, unprocessable } from '../../platform/pro
 import { grantOf, reaches } from './access';
 import { APPOINTMENT_PARTS, toScheduled } from './appointment-views';
 import { endFromDbTime, endToDbTime, fromDbDate, fromDbTime, toDbDate, toDbTime } from './columns';
-import { clinicalStaffAt, clinicsOf, staffMember, zonesOf } from './directory';
+import { Directory } from './directory';
 import { lockProvider, type LockedProvider } from './scheduling.sql';
 
 const DAY_MS = 86_400_000;
@@ -57,6 +57,7 @@ export class AvailabilityService {
   constructor(
     private readonly db: Database,
     private readonly audit: AuditService,
+    private readonly directory: Directory,
   ) {}
 
   /** The providers who see patients at one clinic, now or from a day to come, by name. */
@@ -64,14 +65,18 @@ export class AvailabilityService {
     if (!reaches(grantOf(ctx, 'availability:read'), clinicId)) throw forbidden();
     const db = this.db.for(ctx);
     const rows = await db.provider.findMany({
-      where: { staffMemberId: { in: await clinicalStaffAt(db, clinicId) } },
-      select: { id: true, staffMemberId: true, staffMember: { select: { displayName: true } } },
-      orderBy: [{ staffMember: { displayName: 'asc' } }, { id: 'asc' }],
+      where: { staffMemberId: { in: await this.directory.clinicalStaffAt(ctx, db, clinicId) } },
+      select: { id: true, staffMemberId: true },
     });
-    return rows.map(({ staffMember, ...row }) => ({
-      ...row,
-      displayName: staffMember.displayName,
-    }));
+    // Names are Clinics' to give, so the order is made here and not in the query.
+    const names = await this.directory.namesOf(
+      ctx,
+      db,
+      rows.map((row) => row.staffMemberId),
+    );
+    return rows
+      .map((row) => ({ ...row, displayName: names.get(row.staffMemberId) ?? '' }))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id));
   }
 
   /**
@@ -80,7 +85,7 @@ export class AvailabilityService {
    */
   async addProvider(ctx: TenantContext, { staffMemberId }: CreateProvider): Promise<Provider> {
     const db = this.db.for(ctx);
-    const person = await staffMember(db, staffMemberId);
+    const person = await this.directory.openRolesOf(ctx, db, staffMemberId);
     if (!person) throw notFound('staff-member');
     const grant = grantOf(ctx, 'provider:manage');
     const roles = person.roles.filter(({ clinicId }) => reaches(grant, clinicId));
@@ -150,7 +155,7 @@ export class AvailabilityService {
       // With the lock held, the version cannot move between this check and the write.
       const provider = await this.lock(ctx, tx, providerId);
       if (provider.version !== version) throw conflict(schedulingProblem.versionConflict);
-      await this.requireWorksAt(tx, provider, clinicId);
+      await this.requireWorksAt(ctx, tx, provider, clinicId);
       await tx.providerAvailability.deleteMany({ where: { providerId, clinicId, weekday } });
       await tx.providerAvailability.createMany({
         data: blocks.map((block) => ({
@@ -185,7 +190,7 @@ export class AvailabilityService {
     return this.db.transaction(ctx, async (tx) => {
       // A booking that is being made right now either sees the exception or is finished.
       const provider = await this.lock(ctx, tx, providerId);
-      await this.requireWorksAt(tx, provider, input.clinicId);
+      await this.requireWorksAt(ctx, tx, provider, input.clinicId);
       const row = await tx.availabilityException.create({
         data: {
           clinicGroupId: ctx.clinicGroupId,
@@ -280,7 +285,7 @@ export class AvailabilityService {
     const view: ProviderAvailability = {
       providerId,
       version,
-      clinics: await zonesOf(db, [...clinicIds]),
+      clinics: await this.directory.zonesOf(ctx, db, [...clinicIds]),
       blocks: blocks.map(toBlock),
     };
     // Patients and service clients see the hours, and not when or why a provider is away.
@@ -320,7 +325,8 @@ export class AvailabilityService {
     const own = actor.kind === 'staff' && actor.staffMemberId === provider.staffMemberId;
     const may = (id: string) => reaches(grant, id) || (own && grant.ownClinicIds.includes(id));
     // Away everywhere is the provider's own to say, wherever they work.
-    const clinics = everywhere && !own ? await clinicsOf(db, provider.staffMemberId) : [];
+    const clinics =
+      everywhere && !own ? await this.directory.clinicsOf(ctx, db, provider.staffMemberId) : [];
     if ([clinicId, ...clinics].every(may)) return;
     await this.audit.record(ctx, db, {
       action: 'availability:update',
@@ -338,9 +344,15 @@ export class AvailabilityService {
     return provider;
   }
 
-  private async requireWorksAt(tx: Db, provider: LockedProvider, clinicId: string) {
+  private async requireWorksAt(
+    ctx: TenantContext,
+    tx: Db,
+    provider: LockedProvider,
+    clinicId: string,
+  ) {
     // Any role is not enough: someone who only helps at the desk here is not booked here.
-    if (!(await clinicalStaffAt(tx, clinicId)).includes(provider.staffMemberId)) {
+    const staff = await this.directory.clinicalStaffAt(ctx, tx, clinicId);
+    if (!staff.includes(provider.staffMemberId)) {
       throw unprocessable(schedulingProblem.providerNotAtClinic);
     }
   }

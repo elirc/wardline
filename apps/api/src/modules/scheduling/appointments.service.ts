@@ -31,7 +31,7 @@ import {
   toScheduled,
   type AppointmentRow,
 } from './appointment-views';
-import { bookableAt, zoneOf } from './directory';
+import { bookableAt, Directory } from './directory';
 import { lockAppointment, lockIdempotencyKey, type LockedAppointment } from './scheduling.sql';
 import { SlotReservations } from './slot-reservations';
 import { canBecome } from './transitions';
@@ -80,6 +80,7 @@ export class AppointmentsService {
     private readonly audit: AuditService,
     private readonly outbox: Outbox,
     private readonly slots: SlotReservations,
+    private readonly directory: Directory,
   ) {}
 
   /**
@@ -277,7 +278,7 @@ export class AppointmentsService {
       });
       throw forbidden();
     }
-    const timeZone = await zoneOf(db, clinicId);
+    const timeZone = await this.directory.zoneOf(ctx, db, clinicId);
     const rows = await db.appointment.findMany({
       where: {
         clinicId,

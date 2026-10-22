@@ -6,21 +6,24 @@ import { Database } from '../../platform/database';
 import { forbidden, notFound, unprocessable } from '../../platform/problem';
 import { grantOf, reaches } from './access';
 import { endFromDbTime, fromDbDate, fromDbTime, toDbDate } from './columns';
-import { clinicalPeriods, zoneOf } from './directory';
+import { Directory } from './directory';
 import { placesTaken } from './scheduling.sql';
 import { openSlots } from './slots';
 
 /** Finds the times that can still be booked. */
 @Injectable()
 export class SlotsService {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly directory: Directory,
+  ) {}
 
   /** Open slots for one appointment type at one clinic, with any provider or a chosen one. */
   async search(ctx: TenantContext, query: SlotsQuery, now = new Date()): Promise<SlotList> {
     const { clinicId, providerId, from, to } = query;
     if (!reaches(grantOf(ctx, 'availability:read'), clinicId)) throw forbidden();
     const db = this.db.for(ctx);
-    const zone = await zoneOf(db, clinicId);
+    const zone = await this.directory.zoneOf(ctx, db, clinicId);
 
     const type = await db.appointmentType.findFirst({
       where: { id: query.typeId, deletedAt: null },
@@ -64,7 +67,8 @@ export class SlotsService {
       where: { id: { in: providerIds } },
       select: { id: true, staffMemberId: true },
     });
-    const periods = await clinicalPeriods(
+    const periods = await this.directory.clinicalPeriods(
+      ctx,
       db,
       clinicId,
       providers.map((provider) => provider.staffMemberId),
