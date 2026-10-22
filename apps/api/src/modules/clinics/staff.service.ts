@@ -33,6 +33,22 @@ type Clinics = ReadonlyMap<string, ClinicFacts>;
 const toColumn = (date: LocalDate) => new Date(`${date}T00:00:00Z`);
 const fromColumn = (date: Date): LocalDate => date.toISOString().slice(0, 10);
 
+/** A role someone holds at a clinic. The dates are on that clinic's calendar, both included. */
+export interface HeldRole {
+  clinicId: string;
+  role: AssignmentRow['role'];
+  startsOn: LocalDate;
+  /** Empty while the role is open-ended. */
+  endsOn: LocalDate | null;
+}
+
+const toHeldRole = ({ clinicId, role, startsOn, endsOn }: AssignmentRow): HeldRole => ({
+  clinicId,
+  role,
+  startsOn: fromColumn(startsOn),
+  endsOn: endsOn && fromColumn(endsOn),
+});
+
 const STAFF = 'staff-member';
 
 /** What the audit log says about a change to someone's roles, or a refused attempt at one. */
@@ -272,6 +288,71 @@ export class StaffService {
    * instead of blocking each other for good. Changes that involve one person then run one
    * after the other, and what is checked here is still true when the change is saved.
    */
+  // The three reads below are for other modules, which may not read these tables themselves.
+  // Each takes the caller's client, so that it can run inside their transaction, and leaves
+  // it to the caller to decide who may see the answer.
+
+  /** The names people are shown by, by staff member ID. People who have left are included. */
+  async namesOf(
+    _ctx: TenantContext,
+    db: Db,
+    staffMemberIds: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (staffMemberIds.length === 0) return new Map();
+    const rows = await db.staffMember.findMany({
+      where: { id: { in: [...staffMemberIds] } },
+      select: { id: true, displayName: true },
+    });
+    return new Map(rows.map(({ id, displayName }) => [id, displayName]));
+  }
+
+  /**
+   * Every role that active staff hold, held or will hold at one clinic, by staff member ID,
+   * for all of them or for the ones named. Someone who has left is not in the answer.
+   */
+  async rolesAt(
+    _ctx: TenantContext,
+    db: Db,
+    clinicId: string,
+    staffMemberIds?: readonly string[],
+  ): Promise<Map<string, HeldRole[]>> {
+    const rows = await db.staffAssignment.findMany({
+      where: {
+        clinicId,
+        staffMember: { status: 'active' },
+        ...(staffMemberIds && { staffMemberId: { in: [...staffMemberIds] } }),
+      },
+      orderBy: [{ startsOn: 'asc' }, { id: 'asc' }],
+    });
+    const held = new Map<string, HeldRole[]>();
+    for (const row of rows) {
+      held.set(row.staffMemberId, [...(held.get(row.staffMemberId) ?? []), toHeldRole(row)]);
+    }
+    return held;
+  }
+
+  /**
+   * An active staff member with the roles that have not ended, each read on its own clinic's
+   * calendar. A role may not have begun yet. Answers null for someone unknown or who has left.
+   */
+  async openRolesOf(
+    _ctx: TenantContext,
+    db: Db,
+    staffMemberId: string,
+  ): Promise<{ displayName: string; roles: HeldRole[] } | null> {
+    const row = await db.staffMember.findFirst({
+      where: { id: staffMemberId, status: 'active' },
+      include: withRoles,
+    });
+    if (!row) return null;
+    const clinics = await this.clinicsOf(db);
+    const roles = row.assignments.filter((held) => {
+      const clinic = clinics.get(held.clinicId);
+      return clinic !== undefined && isOpen(held, clinic);
+    });
+    return { displayName: row.displayName, roles: roles.map(toHeldRole) };
+  }
+
   private async lock(ctx: TenantContext, tx: Db, id: string): Promise<StaffRow> {
     const callerId = ctx.actor.kind === 'staff' ? ctx.actor.staffMemberId : id;
     for (const each of [...new Set([id, callerId])].sort()) await this.take(tx, each);

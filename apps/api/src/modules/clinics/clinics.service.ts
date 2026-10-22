@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Clinic, ClinicListQuery, ClinicUpdate, Page } from '@wardline/contracts';
-import type { Clinic as ClinicRow } from '@wardline/db';
+import type { Clinic as ClinicRow, Db } from '@wardline/db';
 import { isTimeZone } from '@wardline/time';
 import { AuditService } from '../../platform/audit';
 import type { TenantContext } from '../../platform/context';
@@ -12,6 +12,12 @@ import { isUniqueViolation, reaches, reachOf, recordingRefusals, Refused } from 
 function toClinic(row: ClinicRow): Clinic {
   const { id, name, timeZone, phone, addressLine, city, region, postalCode, status, version } = row;
   return { id, name, timeZone, phone, addressLine, city, region, postalCode, status, version };
+}
+
+/** A clinic and the IANA zone its dates and times of day are read in. */
+export interface ClinicZone {
+  id: string;
+  timeZone: string;
 }
 
 @Injectable()
@@ -37,6 +43,18 @@ export class ClinicsService {
     const row = await this.db.for(ctx).clinic.findUnique({ where: { id } });
     if (!row) throw notFound('clinic');
     return toClinic(row);
+  }
+
+  /**
+   * The zones of these clinics, for other modules that work with local times. Unknown clinics
+   * are left out. Takes the caller's client, so that it can run inside their transaction.
+   */
+  zonesOf(_ctx: TenantContext, db: Db, clinicIds: readonly string[]): Promise<ClinicZone[]> {
+    return db.clinic.findMany({
+      where: { id: { in: [...clinicIds] } },
+      select: { id: true, timeZone: true },
+      orderBy: { id: 'asc' },
+    });
   }
 
   async update(ctx: TenantContext, id: string, input: ClinicUpdate): Promise<Clinic> {
