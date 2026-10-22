@@ -282,25 +282,20 @@ export class StaffService {
     );
   }
 
-  /**
-   * Takes the rows of the person being changed and of the caller for the rest of the
-   * transaction, always in the order of their IDs, so two admins who change each other wait
-   * instead of blocking each other for good. Changes that involve one person then run one
-   * after the other, and what is checked here is still true when the change is saved.
-   */
   // The three reads below are for other modules, which may not read these tables themselves.
-  // Each takes the caller's client, so that it can run inside their transaction, and leaves
-  // it to the caller to decide who may see the answer.
+  // Each takes the caller's client, so that it can run inside their transaction, answers
+  // inside the caller's clinic group whatever client that is, and leaves it to the caller to
+  // decide who may see the answer.
 
   /** The names people are shown by, by staff member ID. People who have left are included. */
   async namesOf(
-    _ctx: TenantContext,
+    ctx: TenantContext,
     db: Db,
     staffMemberIds: readonly string[],
   ): Promise<Map<string, string>> {
     if (staffMemberIds.length === 0) return new Map();
     const rows = await db.staffMember.findMany({
-      where: { id: { in: [...staffMemberIds] } },
+      where: { clinicGroupId: ctx.clinicGroupId, id: { in: [...staffMemberIds] } },
       select: { id: true, displayName: true },
     });
     return new Map(rows.map(({ id, displayName }) => [id, displayName]));
@@ -311,13 +306,14 @@ export class StaffService {
    * for all of them or for the ones named. Someone who has left is not in the answer.
    */
   async rolesAt(
-    _ctx: TenantContext,
+    ctx: TenantContext,
     db: Db,
     clinicId: string,
     staffMemberIds?: readonly string[],
   ): Promise<Map<string, HeldRole[]>> {
     const rows = await db.staffAssignment.findMany({
       where: {
+        clinicGroupId: ctx.clinicGroupId,
         clinicId,
         staffMember: { status: 'active' },
         ...(staffMemberIds && { staffMemberId: { in: [...staffMemberIds] } }),
@@ -336,12 +332,12 @@ export class StaffService {
    * calendar. A role may not have begun yet. Answers null for someone unknown or who has left.
    */
   async openRolesOf(
-    _ctx: TenantContext,
+    ctx: TenantContext,
     db: Db,
     staffMemberId: string,
   ): Promise<{ displayName: string; roles: HeldRole[] } | null> {
     const row = await db.staffMember.findFirst({
-      where: { id: staffMemberId, status: 'active' },
+      where: { clinicGroupId: ctx.clinicGroupId, id: staffMemberId, status: 'active' },
       include: withRoles,
     });
     if (!row) return null;
@@ -353,6 +349,12 @@ export class StaffService {
     return { displayName: row.displayName, roles: roles.map(toHeldRole) };
   }
 
+  /**
+   * Takes the rows of the person being changed and of the caller for the rest of the
+   * transaction, always in the order of their IDs, so two admins who change each other wait
+   * instead of blocking each other for good. Changes that involve one person then run one
+   * after the other, and what is checked here is still true when the change is saved.
+   */
   private async lock(ctx: TenantContext, tx: Db, id: string): Promise<StaffRow> {
     const callerId = ctx.actor.kind === 'staff' ? ctx.actor.staffMemberId : id;
     for (const each of [...new Set([id, callerId])].sort()) await this.take(tx, each);

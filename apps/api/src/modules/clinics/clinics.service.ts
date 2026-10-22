@@ -46,12 +46,12 @@ export class ClinicsService {
   }
 
   /**
-   * The zones of these clinics, for other modules that work with local times. Unknown clinics
-   * are left out. Takes the caller's client, so that it can run inside their transaction.
+   * The zones of these clinics, for other modules that work with local times. Clinics that
+   * are unknown in the caller's group are left out. Takes the caller's client, so that it can run inside their transaction.
    */
-  zonesOf(_ctx: TenantContext, db: Db, clinicIds: readonly string[]): Promise<ClinicZone[]> {
+  zonesOf(ctx: TenantContext, db: Db, clinicIds: readonly string[]): Promise<ClinicZone[]> {
     return db.clinic.findMany({
-      where: { id: { in: [...clinicIds] } },
+      where: { clinicGroupId: ctx.clinicGroupId, id: { in: [...clinicIds] } },
       select: { id: true, timeZone: true },
       orderBy: { id: 'asc' },
     });
