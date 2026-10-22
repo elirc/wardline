@@ -6,6 +6,7 @@ import {
   Form,
   Loading,
   Notice,
+  ON_REQUEST_ONLY,
   PageHeader,
   SelectField,
   TextField,
@@ -14,13 +15,7 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useClinic } from '../identity/clinic';
 import { useCan } from '../identity/session';
-import {
-  fetchPatient,
-  ON_REQUEST_ONLY,
-  patientKey,
-  searchPatients,
-  type SearchCriteria,
-} from '../patients/api';
+import { fetchPatient, patientKey, searchPatients, type SearchCriteria } from '../patients/api';
 import { formatDate } from '../patients/fields';
 import { bookAppointment, slotGone, useAppointmentTypes, useProviders } from './api';
 import { dayToShow, longDate } from './dates';
