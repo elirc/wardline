@@ -63,6 +63,16 @@ const ROUTES: Record<string, Access> = {
   'POST /api/v1/providers/:id/exceptions': 'availability:update',
   'DELETE /api/v1/providers/:id/exceptions/:exceptionId': 'availability:update',
   'GET /api/v1/slots': 'availability:read',
+
+  'GET /api/v1/appointments': 'appointment:read',
+  'GET /api/v1/appointments/:id': 'appointment:read',
+  'GET /api/v1/patients/:id/appointments': 'appointment:read',
+  'POST /api/v1/appointments': 'appointment:book',
+  'POST /api/v1/appointments/:id/reschedule': 'appointment:reschedule',
+  'POST /api/v1/appointments/:id/cancel': 'appointment:cancel',
+  // The matrix has no row of its own for these two. Its notes on scheduling give each a permission.
+  'POST /api/v1/appointments/:id/confirm': 'appointment:book',
+  'POST /api/v1/appointments/:id/no-show': 'appointment:check-in',
 };
 
 const GROUP = '0197a5b0-0000-7000-8000-0000000000a1';
