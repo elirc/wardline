@@ -7,7 +7,7 @@ import {
   type LocalDate,
   type LocalTime,
 } from '@wardline/time';
-import { covers, type ClinicalPeriod } from './directory';
+import { covers, type ClinicalPeriod } from './clinical';
 
 /** Hours a provider works every week at the clinic that is being searched. */
 export interface WeeklyBlock {

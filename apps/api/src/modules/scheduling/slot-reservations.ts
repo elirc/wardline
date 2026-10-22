@@ -7,7 +7,7 @@ import { Database } from '../../platform/database';
 import { conflict, notFound, unprocessable } from '../../platform/problem';
 import { APPOINTMENT_PARTS, type AppointmentRow } from './appointment-views';
 import { endFromDbTime, fromDbTime, toDbDate } from './columns';
-import { isBookable } from './directory';
+import { Directory } from './directory';
 import {
   countPlacesTaken,
   lockAppointment,
@@ -68,7 +68,10 @@ const accountOf = ({ actor }: TenantContext) => ('accountId' in actor ? actor.ac
  */
 @Injectable()
 export class SlotReservations {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly directory: Directory,
+  ) {}
 
   /**
    * Holds a slot until the transaction ends, or says why it cannot be had: 422
@@ -123,17 +126,12 @@ export class SlotReservations {
     if (!Number.isInteger(minutes) || minutes <= 0 || minutes > MAX_MINUTES) throw outside();
     if (startsAt <= now) throw outside();
 
-    const clinic = await tx.clinic.findFirst({
-      where: { id: clinicId, clinicGroupId },
-      select: { timeZone: true },
-    });
-    if (!clinic) throw notFound('clinic');
-    const zone = clinic.timeZone;
+    const zone = await this.directory.zoneOf(ctx, tx, clinicId);
     const date = localDateAt(startsAt, zone);
 
     // Hours stay in the table when Clinics ends or changes someone's role. Slot search asks
     // the same question for each date, so the two agree on who can be booked.
-    if (!(await isBookable(tx, providerId, clinicId, date))) throw outside();
+    if (!(await this.directory.isBookable(ctx, tx, providerId, clinicId, date))) throw outside();
 
     const blocks = await tx.providerAvailability.findMany({
       where: {
