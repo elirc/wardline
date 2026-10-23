@@ -114,7 +114,7 @@ describe('the day view', () => {
     // Noon in UTC is nine in Halifax and nine in the evening in Tokyo.
     expect(first).toHaveTextContent('09:00 to 09:30');
     expect(first).toHaveTextContent('Booked');
-    expect(within(first!).getByRole('link')).toHaveAttribute(
+    expect(within(first!).getByRole('link', { name: /^Patient \d+ Synthetic$/ })).toHaveAttribute(
       'href',
       `/patients/${'p-'}${count - 2}`,
     );
