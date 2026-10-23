@@ -386,29 +386,42 @@ describe('the history of a patient', () => {
     changedAt: '2026-10-06T14:30:00.000Z',
     changedBy: dana.me.accountId,
     // The API sends it with every entry now. The screen starts to read it in WL-15.
-    author: { kind: 'unknown' },
+    author: { kind: 'staff', name: 'Dana Okafor' },
     before: null,
     after: null,
     ...more,
   });
   const HISTORY = 'GET /api/v1/patients/p-1/history';
 
-  it('lists what changed, when at the clinic, and by whom as far as that is known', async () => {
+  it('lists what changed, when at the clinic, and who the API says it was', async () => {
     const items = [
       change('h-3', { before: { familyName: 'Synthetic' }, after: { familyName: 'Sample' } }),
       change('h-2', {
         fieldGroup: 'demographics',
         changedBy: 'a-far-away',
+        // Somebody at another clinic, whom the staff list would not show.
+        author: { kind: 'staff', name: 'Lena Farrow' },
         before: { sex: 'unknown', language: 'en' },
         after: { sex: 'female', language: 'es' },
       }),
-      change('h-1', { changedBy: null, after: { dateOfBirth: '1984-03-09' } }),
+      change('h-1', {
+        changedBy: null,
+        author: { kind: 'system' },
+        after: { dateOfBirth: '1984-03-09' },
+      }),
       change('h-0', {
         fieldGroup: 'contact',
         entityType: 'patient-contact',
         entityId: 'c-1',
         contactKind: 'emergency',
+        changedBy: 'a-portal',
+        author: { kind: 'patient' },
         after: { phone: '555-0142' },
+      }),
+      change('h-00', {
+        changedBy: 'a-replaced',
+        author: { kind: 'unknown' },
+        after: { givenName: 'Ana' },
       }),
     ];
     start('/patients/p-1', {
@@ -417,13 +430,18 @@ describe('the history of a patient', () => {
     });
     await userEvent.click(await screen.findByRole('link', { name: 'History of changes' }));
 
-    const [, first, second, third, fourth] = await screen.findAllByRole('row');
+    const [, first, second, third, fourth, fifth] = await screen.findAllByRole('row');
     expect(fourth).toHaveTextContent('Contact details: emergency contact');
+    expect(fourth).toHaveTextContent('The patient');
+    // Words that do not read as an error, and no account ID.
+    expect(fifth).toHaveTextContent('Somebody whose name is not on record');
+    expect(fifth).not.toHaveTextContent('a-replaced');
     // Harbour Street is in Halifax, three hours behind UTC in October.
     expect(first).toHaveTextContent('Oct 6, 2026, 11:30 AM');
-    expect(first).toHaveTextContent('You');
+    expect(first).toHaveTextContent('Dana Okafor (you)');
     expect(first).toHaveTextContent('Family name: Sample, was Synthetic');
-    expect(second).toHaveTextContent('A member of staff');
+    expect(second).toHaveTextContent('Lena Farrow');
+    expect(second).not.toHaveTextContent('(you)');
     expect(second).toHaveTextContent('Sex: Female, was Unknown');
     expect(second).toHaveTextContent('Preferred language: Spanish, was English');
     expect(third).toHaveTextContent('The system');
