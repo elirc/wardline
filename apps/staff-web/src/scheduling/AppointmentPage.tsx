@@ -15,6 +15,7 @@ import {
   Form,
   Loading,
   Notice,
+  ON_REQUEST_ONLY,
   PageHeader,
   TextField,
 } from '@wardline/ui';
@@ -52,9 +53,7 @@ export function AppointmentPage() {
   const appointment = useQuery({
     queryKey: appointmentKey(id),
     queryFn: () => api<Appointment>(`/appointments/${id}`),
-    // Read when somebody opens it, like every page about a patient.
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    ...ON_REQUEST_ONLY,
   });
   if (appointment.data) return <Details key={id} appointment={appointment.data} />;
   const missing = appointment.error instanceof ApiError && appointment.error.status === 404;
