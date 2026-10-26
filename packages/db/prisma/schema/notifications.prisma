@@ -1,0 +1,86 @@
+enum MessageChannel {
+  email
+  sms
+
+  @@map("message_channel")
+}
+
+enum ReminderLead {
+  /// 09:00 at the clinic, the day before.
+  day_before
+  two_hours
+
+  @@map("reminder_lead")
+}
+
+enum ReminderStatus {
+  pending
+  sent
+  /// The appointment was cancelled or moved, or no longer waits for the patient.
+  cancelled
+  /// Not sent, and `skippedReason` says why.
+  skipped
+  /// The provider refused it three times.
+  failed
+
+  @@map("reminder_status")
+}
+
+enum DeliveryStatus {
+  sent
+  failed
+
+  @@map("delivery_status")
+}
+
+/// A message to send to a patient before an appointment. One per appointment, channel and
+/// lead time. A moved appointment is a new row, and so are its reminders.
+model Reminder {
+  id            String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String         @map("clinic_group_id") @db.Uuid
+  appointmentId String         @map("appointment_id") @db.Uuid
+  channel       MessageChannel
+  lead          ReminderLead
+  sendAt        DateTime       @map("send_at") @db.Timestamptz(3)
+  status        ReminderStatus @default(pending)
+  /// Set exactly when the status is skipped. The database checks it.
+  skippedReason String?        @map("skipped_reason")
+  /// How often the provider was asked.
+  attempts      Int            @default(0)
+  lastAttemptAt DateTime?      @map("last_attempt_at") @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  appointment Appointment       @relation(fields: [clinicGroupId, appointmentId], references: [clinicGroupId, id], onDelete: Restrict)
+  deliveries  MessageDelivery[]
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, appointmentId, channel, lead])
+  // The index for what is due leaves out rows that are no longer pending, which this file
+  // cannot say, so it is in the migration.
+  @@map("reminders")
+}
+
+/// One attempt to send an email or an SMS to a patient. Rows are only ever added. It holds
+/// neither the address nor the text.
+model MessageDelivery {
+  id            String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String         @map("clinic_group_id") @db.Uuid
+  patientId     String         @map("patient_id") @db.Uuid
+  /// The reminder it was sent for. Empty for other kinds of message.
+  reminderId    String?        @map("reminder_id") @db.Uuid
+  channel       MessageChannel
+  status        DeliveryStatus
+  /// 1 for the first try.
+  attempt       Int
+  /// What went wrong, in the gateway's own words. Never what the provider answered.
+  failure       String?
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient  Patient   @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  reminder Reminder? @relation(fields: [clinicGroupId, reminderId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@index([clinicGroupId, patientId, createdAt])
+  @@index([clinicGroupId, reminderId])
+  @@map("message_deliveries")
+}

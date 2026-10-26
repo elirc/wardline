@@ -48,6 +48,7 @@ model Patient {
   policies   InsurancePolicy[]
 
   appointments Appointment[]
+  messageDeliveries MessageDelivery[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, recordNumber])
