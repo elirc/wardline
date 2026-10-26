@@ -1,4 +1,5 @@
 import type {
+  Account,
   Appointment,
   AppointmentType,
   Clinic,
@@ -10,6 +11,8 @@ import type {
   Provider,
   StaffMember,
   StaffRole,
+  Visit,
+  VisitNote,
 } from '@wardline/db';
 
 let counter = 0;
@@ -234,6 +237,53 @@ export function factories(prisma: PrismaClient) {
           cancelledReason: data.status === 'cancelled' ? 'Cancelled in a test' : null,
           ...data,
           startsAt,
+        },
+      });
+    },
+
+    /**
+     * The visit of an appointment, written straight to the table. It is open unless the test
+     * says `completed`. The appointment is left as it is: make it `checked_in` or `completed`
+     * to match, when the test looks at both.
+     */
+    async visit(
+      appointment: Pick<
+        Appointment,
+        'id' | 'clinicGroupId' | 'patientId' | 'clinicId' | 'providerId'
+      >,
+      data: Partial<Pick<Visit, 'status' | 'openedAt' | 'completedAt' | 'version'>> & {
+        serviceCodes?: { code: string; quantity: number }[];
+      } = {},
+    ) {
+      return prisma.visit.create({
+        data: {
+          clinicGroupId: appointment.clinicGroupId,
+          patientId: appointment.patientId,
+          appointmentId: appointment.id,
+          clinicId: appointment.clinicId,
+          providerId: appointment.providerId,
+          // The database wants a moment of completion on every completed row, and on no other.
+          completedAt: data.status === 'completed' ? new Date() : null,
+          ...data,
+        },
+      });
+    },
+
+    /** A note on a visit, written straight to the table. A draft unless the test says `signed`. */
+    async visitNote(
+      visit: Pick<Visit, 'id' | 'clinicGroupId'>,
+      author: Pick<Account, 'id'>,
+      data: Partial<Pick<VisitNote, 'kind' | 'body' | 'status' | 'signedAt' | 'amendsNoteId'>> = {},
+    ) {
+      return prisma.visitNote.create({
+        data: {
+          clinicGroupId: visit.clinicGroupId,
+          visitId: visit.id,
+          authorAccountId: author.id,
+          kind: 'progress',
+          body: 'Seen in a test.',
+          signedAt: data.status === 'signed' ? new Date() : null,
+          ...data,
         },
       });
     },
