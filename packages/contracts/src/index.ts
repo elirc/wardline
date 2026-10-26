@@ -4,3 +4,4 @@ export * from './identity';
 export * from './patients';
 export * from './scheduling';
 export * from './privacy';
+export * from './visits';
