@@ -108,7 +108,11 @@ erDiagram
   request finds the row it made. Rows are written only after `reserveSlot`
   ([ADR 5](adr/0005-booking-and-time.md)).
 - `waitlist_offers`: the slot, `expires_at`, `status`.
-- `reminders`: `channel`, `send_at`, `status`. Unique per appointment, channel and lead time.
+- `reminders`: `channel`, `lead`, `send_at`, `status`, `skipped_reason`, `attempts`,
+  `last_attempt_at`. Unique per appointment, channel and lead time. They belong to
+  Notifications. A reminder ends as `sent`, `cancelled` (the appointment no longer stands),
+  `skipped` (too late, no consent or no address) or `failed` (three attempts). A moved
+  appointment is a new row and gets reminders of its own.
 
 ```mermaid
 stateDiagram-v2
@@ -238,7 +242,11 @@ A patient's balance is always summed from statements and payments, never stored.
   Partitioned by month, and the application's
   database role can only insert and select.
 - `message_threads`, `messages`: between one patient and a clinic's care team.
-- `notifications`: in-app. `message_deliveries`: email and SMS attempts.
+- `notifications`: in-app.
+- `message_deliveries`: one row per attempt to send an email or an SMS to a patient, with the
+  channel, the attempt's number, `sent` or `failed`, and the reminder it was for. It holds
+  neither the address nor the text. Rows are only added, and the application's database role
+  cannot change them.
 
 ## Platform
 
@@ -267,6 +275,7 @@ These indexes support the busiest screens. The schema has the rest.
 | Patient by date of birth | `patients (clinic_group_id, date_of_birth)` |
 | Who opened this record | `audit_events (clinic_group_id, patient_id, occurred_at desc)` |
 | Unpublished events | `outbox_events (occurred_at)` where `published_at is null` |
+| Reminders that are due | `reminders (send_at, id)` where `status = 'pending'` |
 
 ## Expected size
 

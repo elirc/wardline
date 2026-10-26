@@ -131,6 +131,7 @@ model Appointment {
   type            AppointmentType @relation(fields: [clinicGroupId, typeId], references: [clinicGroupId, id], onDelete: Restrict)
   rescheduledFrom Appointment?    @relation("AppointmentMove", fields: [clinicGroupId, rescheduledFromId], references: [clinicGroupId, id], onDelete: Restrict)
   rescheduledTo   Appointment?    @relation("AppointmentMove")
+  reminders       Reminder[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, rescheduledFromId])
