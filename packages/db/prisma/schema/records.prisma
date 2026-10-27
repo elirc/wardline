@@ -82,7 +82,7 @@ model PatientRecordVersion {
   /// The table that changed, such as "patient", and the row in it.
   entityType    String   @map("entity_type")
   entityId      String   @map("entity_id") @db.Uuid
-  /// A key of PATIENT_FIELD_GROUPS in @wardline/permissions.
+  /// A key of PATIENT_HISTORY_GROUPS in @wardline/permissions.
   fieldGroup    String   @map("field_group")
   /// Only the fields that changed. `before` is empty for a new row, `after` for a removed one.
   before        Json?
