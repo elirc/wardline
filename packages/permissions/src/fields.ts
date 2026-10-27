@@ -12,6 +12,17 @@ export const PATIENT_FIELD_GROUPS = {
 export type PatientFieldGroup = keyof typeof PATIENT_FIELD_GROUPS;
 
 /**
+ * What the history of a patient is made of: the field groups of the record, and what Records
+ * keeps beside the record. Each part is shown to those who hold its permission.
+ */
+export const PATIENT_HISTORY_GROUPS = {
+  ...PATIENT_FIELD_GROUPS,
+  visits: 'visit:read',
+} as const satisfies Record<string, Permission>;
+
+export type PatientHistoryGroup = keyof typeof PATIENT_HISTORY_GROUPS;
+
+/**
  * Keeps the groups the reader may see and names the rest. The type asks for every group, so a
  * mapper that forgets one does not compile.
  */
