@@ -173,6 +173,12 @@ const ROUTES: Route[] = [
     call: (http, { appointmentId }) => http.post(`/api/v1/appointments/${appointmentId}/confirm`),
   },
   {
+    name: 'POST /appointments/:id/check-in',
+    permission: 'appointment:check-in',
+    status: 200,
+    call: (http, { startedId }) => http.post(`/api/v1/appointments/${startedId}/check-in`),
+  },
+  {
     name: 'POST /appointments/:id/no-show',
     permission: 'appointment:check-in',
     status: 200,

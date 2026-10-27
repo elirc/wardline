@@ -9,3 +9,4 @@ export {
 } from './slot-reservations';
 export { SlotsService } from './slots.service';
 export { SchedulingModule } from './scheduling.module';
+export type { LockedAppointment } from './scheduling.sql';
