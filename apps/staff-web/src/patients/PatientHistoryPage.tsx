@@ -1,5 +1,10 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import type { PatientContactKind, PatientRecordChange, PatientSex } from '@wardline/contracts';
+import type {
+  PatientContactKind,
+  PatientHistoryGroup,
+  PatientRecordChange,
+  PatientSex,
+} from '@wardline/contracts';
 import { formatAtClinic } from '@wardline/time';
 import { Button, EmptyState, ErrorNotice, Loading, Notice, PageHeader } from '@wardline/ui';
 import { Link, useParams } from 'react-router';
@@ -15,7 +20,21 @@ const FIELDS: Record<string, [label: string, show?: (value: string) => string]> 
   dateOfBirth: ['Date of birth', formatDate],
   sex: ['Sex', (value) => SEX_LABELS[value as PatientSex] ?? value],
   language: ['Preferred language', languageName],
+  status: ['Visit', (value) => (value === 'open' ? 'Opened' : 'Completed')],
+  serviceCodes: ['Services'],
 };
+
+/** The history has one part that the record page does not show: the patient's visits. */
+const PARTS: Record<PatientHistoryGroup, string> = { ...GROUP_LABELS, visits: 'Visits' };
+
+/** The services of a visit, as "2 × VAC.FLU". They are the only values here that are lists. */
+const services = (lines: unknown[]) =>
+  lines
+    .map((line) => {
+      const { code, quantity } = line as { code: string; quantity: number };
+      return `${quantity} × ${code}`;
+    })
+    .join(', ');
 
 /** Which contact a change was to. The record holds one of each kind. */
 const CONTACTS: Record<PatientContactKind, string> = {
@@ -28,6 +47,7 @@ const CONTACTS: Record<PatientContactKind, string> = {
 function valueOf(name: string, values: Record<string, unknown> | null): string {
   const value = values?.[name];
   if (value === null || value === undefined || value === '') return 'nothing';
+  if (Array.isArray(value)) return value.length > 0 ? services(value) : 'nothing';
   return FIELDS[name]?.[1]?.(String(value)) ?? String(value);
 }
 
@@ -73,8 +93,8 @@ export function PatientHistoryPage() {
       {withheld.length > 0 && (
         <Notice>
           Changes to these parts are not shown to your role:{' '}
-          {withheld.map((group) => GROUP_LABELS[group].toLowerCase()).join(', ')}. There may or may
-          not be any.
+          {withheld.map((group) => PARTS[group].toLowerCase()).join(', ')}. There may or may not be
+          any.
         </Notice>
       )}
       {history.isSuccess && changes.length === 0 && <EmptyState title="No changes to show" />}
@@ -95,7 +115,7 @@ export function PatientHistoryPage() {
                 <td>{formatAtClinic(new Date(change.changedAt), zone)}</td>
                 <td>{who(change.changedBy)}</td>
                 <td>
-                  {GROUP_LABELS[change.fieldGroup]}
+                  {PARTS[change.fieldGroup]}
                   {change.contactKind && `: ${CONTACTS[change.contactKind]}`}
                 </td>
                 <td>
