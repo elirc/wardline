@@ -154,15 +154,26 @@ erDiagram
   one that should never have been entered gets `deleted_at`. Two policies of one priority
   never cover the same day, so each day has at most one policy to bill first.
 - `care_team_members`: the staff who keep access when a patient is restricted.
-- `visits`: `status` (`open`, `completed`), `opened_at`, `completed_at`. One per appointment.
-- `visit_notes`: `kind`, `body`, `status` (`draft`, `signed`), `signed_at`, `amends_note_id`.
+- `visits`: `status` (`open`, `completed`), `opened_at`, `completed_at`, `service_codes`,
+  `version`. One per appointment, opened once the appointment is checked in. The clinic and
+  the provider are copied from the appointment, which never changes them. `service_codes` is
+  `[{ code, quantity }]` as the physician sent it when completing, each code once. Records
+  does not check the codes against Billing's price list. Completing takes the appointment's
+  row lock and then the visit's, after any provider's
+  ([ADR 5](adr/0005-booking-and-time.md)), and writes the visit, the appointment, the history,
+  the audit entries and `visit.completed` in one transaction.
+- `visit_notes`: `kind` (`intake`, `progress`, `procedure`), `body`, `status` (`draft`,
+  `signed`), `author_account_id`, `signed_at`, `amends_note_id`, `version`. A trigger refuses
+  every change to a signed row. Completing a visit needs one signed note.
 - `attachments`: file name, type, size, `sha256`, `storage_key`. The file is on a volume, and
   downloads go through the API so that they are checked and audited.
 - `allergies`: `substance`, `reaction` and `severity` as entered by staff. Nothing compares
   them with prescriptions.
 - `patient_record_versions`: `entity_type`, `entity_id`, `field_group`, `before`, `after`,
   `changed_by`. Written in the same transaction as the change. `before` and `after` hold only
-  the fields that changed. Rows are only added.
+  the fields that changed. Rows are only added. Opening and completing a visit are kept here
+  too, under the group `visits` with the visit as the entity, and shown to those who hold
+  `visit:read`.
 
 ## Orders
 
