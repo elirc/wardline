@@ -434,6 +434,27 @@ describe('the history of a patient', () => {
     expect(document.title).toBe('Patient history · Wardline');
   });
 
+  it('shows when a visit was opened and completed, and what was done', async () => {
+    const visit = { fieldGroup: 'visits', entityType: 'visit', entityId: 'v-1' } as const;
+    const items = [
+      change('h-2', {
+        ...visit,
+        before: { status: 'open' },
+        after: { status: 'completed', serviceCodes: [{ code: 'VAC.FLU', quantity: 2 }] },
+      }),
+      change('h-1', { ...visit, after: { status: 'open' } }),
+    ];
+    start('/patients/p-1/history', {
+      [HISTORY]: () => ({ items, nextCursor: null, withheld: [] }),
+    });
+
+    const [, completed, opened] = await screen.findAllByRole('row');
+    expect(completed).toHaveTextContent('Visits');
+    expect(completed).toHaveTextContent('Visit: Completed, was Opened');
+    expect(completed).toHaveTextContent('Services: 2 × VAC.FLU, was nothing');
+    expect(opened).toHaveTextContent('Visit: Opened');
+  });
+
   it('loads older changes on request', async () => {
     const pages: Record<string, Route> = {
       [HISTORY]: () => ({
