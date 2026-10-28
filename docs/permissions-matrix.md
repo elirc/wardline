@@ -82,7 +82,11 @@ their names in `withheld`.
 | `attachment:void` | own | own | - | - | - | - | - | no |
 
 - `visit:read` covers the date, clinic, provider, status and service codes. Note text always
-  needs `visit-note:read`.
+  needs `visit-note:read`, and no visit route carries it.
+- Reading a visit follows the patient: whoever reaches the patient reads their visits at
+  every clinic. Opening and completing also need the role at the clinic of the visit.
+- `GET /appointments/:id/visit` tells whoever may read the appointment whether it has a
+  visit, with the status and the times. It needs `appointment:read` and follows its rule.
 - A signed note cannot change. Its author adds a new note that amends it.
 
 ## Orders and results
@@ -126,6 +130,8 @@ their names in `withheld`.
   `appointment:confirm` and `appointment:no-show`.
 - Once its start has passed, an appointment can no longer be cancelled, moved or confirmed,
   by staff or by the patient. It is checked in, or recorded as a no-show.
+- A patient is checked in from the first moment of the appointment's day at the clinic, and
+  not on a day before. Nothing takes a check-in back.
 - A physician changes their own hours and exceptions, at clinics where they are a physician.
   An exception for all clinics (`allClinics`) is the provider's own to enter, wherever they
   work. Anyone else needs `availability:update` at every clinic where the provider is a
