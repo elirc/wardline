@@ -292,6 +292,7 @@ describe('visits', () => {
         patientId: w.patient.id,
         providerId: w.provider.id,
         serviceCodes: CODES,
+        appointmentStartsAt: appointment.startsAt.toISOString(),
         openedAt: visit.openedAt.toISOString(),
         completedAt: body.completedAt,
       });
@@ -423,6 +424,25 @@ describe('visits', () => {
       await complete(w.as.patient, visit.id).expect(403);
       await complete(w.as.physician, randomUUID()).expect(404);
       expect(await events()).toEqual([]);
+    });
+
+    it('refuses a physician from another clinic who can only read the visit, and records it', async () => {
+      // Registered at both clinics, so the south physician reaches the record and may read it.
+      await t.prisma.patientClinic.create({
+        data: { clinicGroupId: w.group.id, patientId: w.patient.id, clinicId: w.south.id },
+      });
+      const { visit } = await w.openVisit();
+      const visitor = await southPhysician();
+      const before = await contents();
+
+      await as(visitor).get(`${VISITS}/${visit.id}`).expect(200);
+      const response = await complete(visitor, visit.id);
+      expect(response.status).toBe(403);
+      expect(response.body.code).toBe('forbidden');
+      expect(await contents()).toEqual(before);
+      expect(await audits('visit:complete')).toMatchObject([
+        { resourceType: 'visit', patientId: w.patient.id, clinicId: w.north.id, outcome: 'denied' },
+      ]);
     });
   });
 
