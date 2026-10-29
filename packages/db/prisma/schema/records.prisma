@@ -230,6 +230,8 @@ model Visit {
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, appointmentId])
+  /// So a row elsewhere can tie its copied patient and clinic to the visit by one foreign key.
+  @@unique([clinicGroupId, id, patientId, clinicId])
   // IDs are uuidv7, so this index also gives a patient's visits in the order they were opened.
   @@index([clinicGroupId, patientId, id])
   @@map("visits")
