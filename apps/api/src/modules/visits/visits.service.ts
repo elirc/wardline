@@ -185,7 +185,7 @@ export class VisitsService {
       await this.requireClinic(ctx, tx, 'visit:complete', row.clinicId, grant, visitId);
 
       // The appointment first, then the visit, as everywhere. `row` was read without a lock.
-      await this.appointments.hold(ctx, tx, row.appointmentId);
+      const appointment = await this.appointments.hold(ctx, tx, row.appointmentId);
       const locked = await lockVisit(tx, clinicGroupId, visitId);
       if (!locked) throw notFound('visit');
       if (locked.status === 'completed') {
@@ -201,7 +201,7 @@ export class VisitsService {
         throw unprocessable(visitProblem.noSignedNote);
       }
 
-      await this.appointments.complete(ctx, tx, row.appointmentId, grant.audit);
+      await this.appointments.complete(ctx, tx, appointment, grant.audit);
       const completed = await tx.visit.update({
         where: { id: visitId, clinicGroupId },
         data: {
@@ -230,6 +230,7 @@ export class VisitsService {
         patientId: completed.patientId,
         providerId: completed.providerId,
         serviceCodes,
+        appointmentStartsAt: appointment.startsAt.toISOString(),
         openedAt: completed.openedAt.toISOString(),
         completedAt: now.toISOString(),
       });
@@ -266,10 +267,11 @@ export class VisitsService {
     grant: PatientGrant,
     visitId?: string,
   ) {
+    // A job acts for the whole group. Staff pass with the role at the clinic. Anybody else is
+    // refused here, and does not lean on an earlier check to be safe.
+    if (ctx.actor.kind === 'system') return;
     const subject = subjectOf(ctx.actor);
-    if (ctx.actor.kind !== 'staff' || (subject && canAtClinic(subject, permission, clinicId))) {
-      return;
-    }
+    if (subject && canAtClinic(subject, permission, clinicId)) return;
     await this.audit.recordAlways(ctx, db, {
       action: permission,
       resourceType: 'visit',
