@@ -21,7 +21,7 @@ import { Database } from '../../platform/database';
 import { Outbox } from '../../platform/events';
 import { conflict, forbidden, notFound, ProblemError, unprocessable } from '../../platform/problem';
 import { hasSignedNote } from './signed-notes';
-import { lockVisit } from './visits.sql';
+import { lockVisit, shareVisit, type SharedVisit } from './visits.sql';
 
 const accountOf = ({ actor }: TenantContext) => ('accountId' in actor ? actor.accountId : null);
 
@@ -165,6 +165,22 @@ export class VisitsService {
       openedAt: row.openedAt.toISOString(),
       completedAt: row.completedAt?.toISOString() ?? null,
     };
+  }
+
+  /**
+   * For another module that attaches a row to a visit, such as an order. It runs in that
+   * module's transaction, takes a share lock on the visit so a completion in flight waits and
+   * this waits for one, and refuses a visit that is no longer open. It returns the patient and
+   * the clinic to copy. It checks no access: the caller has already checked its own permission
+   * on the patient. Whoever locks a visit this way holds no earlier lock, so the order of
+   * locks (appointment, then visit) is kept.
+   */
+  async lockOpen(ctx: TenantContext, tx: Db, visitId: string): Promise<SharedVisit> {
+    if (!this.db.inTransaction(tx)) throw new Error('lockOpen needs the transaction of the change');
+    const visit = await shareVisit(tx, ctx.clinicGroupId, visitId);
+    if (!visit) throw notFound('visit');
+    if (visit.status !== 'open') throw conflict(visitProblem.notOpen);
+    return visit;
   }
 
   /**

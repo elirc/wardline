@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { Database } from '../../src/platform/database';
 import { Outbox } from '../../src/platform/events';
+import { VisitsService } from '../../src/modules/visits';
 import { startApp, type TenantContext, type TestApp } from '../app';
 import { asThePatient } from '../scheduling/booking-world';
 import { asStaff } from '../scheduling/world';
@@ -443,6 +445,61 @@ describe('visits', () => {
       expect(await audits('visit:complete')).toMatchObject([
         { resourceType: 'visit', patientId: w.patient.id, clinicId: w.north.id, outcome: 'denied' },
       ]);
+    });
+  });
+
+  describe('locking the visit for another module', () => {
+    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    it('returns the patient and the clinic of an open visit', async () => {
+      const { visit } = await w.openVisit();
+      const shared = await t.app
+        .get(Database)
+        .transaction(w.as.physician, (tx) =>
+          t.app.get(VisitsService).lockOpen(w.as.physician, tx, visit.id),
+        );
+      expect(shared).toMatchObject({
+        id: visit.id,
+        patientId: w.patient.id,
+        clinicId: w.north.id,
+        appointmentId: visit.appointmentId,
+        status: 'open',
+      });
+    });
+
+    it('refuses a visit that is no longer open', async () => {
+      const { visit } = await w.openVisit();
+      await complete(w.as.physician, visit.id).expect(200);
+      await expect(
+        t.app
+          .get(Database)
+          .transaction(w.as.physician, (tx) =>
+            t.app.get(VisitsService).lockOpen(w.as.physician, tx, visit.id),
+          ),
+      ).rejects.toMatchObject({ status: 409, code: 'visit-not-open' });
+    });
+
+    it('holds the visit, so a completion at the same moment waits for it', async () => {
+      const { visit } = await w.openVisit();
+      const order: string[] = [];
+
+      const holder = t.app.get(Database).transaction(w.as.physician, async (tx) => {
+        await t.app.get(VisitsService).lockOpen(w.as.physician, tx, visit.id);
+        await delay(200);
+        order.push('held');
+      });
+      const completer = (async () => {
+        await delay(40);
+        await complete(w.as.physician, visit.id).expect(200);
+        order.push('completed');
+      })();
+      await Promise.all([holder, completer]);
+
+      // The completion could not take the visit until the holder let go.
+      expect(order).toEqual(['held', 'completed']);
+      expect(await t.prisma.visit.findUniqueOrThrow({ where: { id: visit.id } })).toMatchObject({
+        status: 'completed',
+      });
     });
   });
 

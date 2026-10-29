@@ -17,6 +17,8 @@ export const visitProblem = {
   notCheckedIn: 'appointment-not-checked-in',
   /** 422: completing needs a signed note, and the visit has none. */
   noSignedNote: 'visit-note-not-signed',
+  /** 409: another module asked to attach to the visit, and it is no longer open. */
+  notOpen: 'visit-not-open',
 } as const;
 
 export const visitStatus = z.enum(['open', 'completed']);

@@ -61,6 +61,9 @@ CREATE UNIQUE INDEX "visits_clinic_group_id_id_key" ON "visits"("clinic_group_id
 CREATE UNIQUE INDEX "visits_clinic_group_id_appointment_id_key" ON "visits"("clinic_group_id", "appointment_id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "visits_clinic_group_id_id_patient_id_clinic_id_key" ON "visits"("clinic_group_id", "id", "patient_id", "clinic_id");
+
+-- CreateIndex
 CREATE INDEX "visit_notes_clinic_group_id_visit_id_id_idx" ON "visit_notes"("clinic_group_id", "visit_id", "id");
 
 -- CreateIndex
