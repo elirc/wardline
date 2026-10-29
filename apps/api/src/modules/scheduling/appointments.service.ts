@@ -296,27 +296,28 @@ export class AppointmentsService {
 
   /**
    * The visit of a checked-in appointment was completed, so the appointment is too. Runs in
-   * the transaction that completes the visit, after `hold`, and shares its fate. Records has
-   * checked `visit:complete`, which is also what the audit entry here is called.
+   * the transaction that completes the visit, and shares its fate. The caller passes the
+   * appointment it already locked with `hold`, so the lock is taken once and the type says it
+   * was taken first. Records has checked `visit:complete`, which is also what the audit entry
+   * here is called.
    */
   async complete(
     ctx: TenantContext,
     tx: Db,
-    appointmentId: string,
+    locked: LockedAppointment,
     audit: PatientGrant['audit'],
   ): Promise<void> {
-    const locked = await this.hold(ctx, tx, appointmentId);
     if (!canBecome(locked.status, 'completed')) {
       throw conflict(schedulingProblem.invalidTransition);
     }
     await tx.appointment.update({
-      where: { id: appointmentId, clinicGroupId: ctx.clinicGroupId },
+      where: { id: locked.id, clinicGroupId: ctx.clinicGroupId },
       data: { status: 'completed', version: { increment: 1 } },
     });
     await this.audit.record(ctx, tx, {
       action: 'visit:complete',
       resourceType: 'appointment',
-      resourceId: appointmentId,
+      resourceId: locked.id,
       ...audit,
       clinicId: locked.clinicId,
     });
