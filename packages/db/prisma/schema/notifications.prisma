@@ -84,3 +84,33 @@ model MessageDelivery {
   @@index([clinicGroupId, reminderId])
   @@map("message_deliveries")
 }
+
+/// Something a person is told inside the app. It says that something happened and points to
+/// the record. It never carries the name or a detail of a patient.
+model Notification {
+  // uuidv7, so the order of the IDs is the order in which people were told.
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String    @map("clinic_group_id") @db.Uuid
+  /// Who it is for. Not a foreign key, see "who did it" in docs/data-model.md.
+  accountId     String    @map("account_id") @db.Uuid
+  /// A value of `notificationKind` in @wardline/contracts.
+  kind          String
+  /// What to open, as a value of `notificationResource` and the row's ID.
+  resourceType  String    @map("resource_type")
+  resourceId    String    @map("resource_id") @db.Uuid
+  /// The clinic it concerns, when there is one.
+  clinicId      String?   @map("clinic_id") @db.Uuid
+  /// Names what happened, usually by the event's ID, so telling twice makes one row.
+  sourceKey     String    @map("source_key")
+  readAt        DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  clinicGroup ClinicGroup @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
+  clinic      Clinic?     @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, accountId, sourceKey])
+  // A person's list, newest first. The index for counting what is unread leaves out rows that
+  // were read, which this file cannot say, so it is in the migration.
+  @@index([clinicGroupId, accountId, id(sort: Desc)])
+  @@map("notifications")
+}
