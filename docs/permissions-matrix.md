@@ -219,6 +219,13 @@ Two situations change the `clinic` rule for clinicians:
   to notes, attachments, allergies, orders and results. The clinic admin who restricts the
   record names that team. Other clinicians need break-glass, even with sharing consent.
 
+## Routes that need no permission
+
+`GET /notifications` and `POST /notifications/read` need a session and nothing more. Every
+person, whatever their role, sees and marks only what they themselves were told, in the clinic
+group they are working in. A notification says that something happened and which record to
+open. Opening that record needs its own permission and is audited.
+
 ## Callers that are not people
 
 | Caller | How it proves itself | What it may do |
