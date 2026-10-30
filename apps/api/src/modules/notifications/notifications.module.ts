@@ -3,12 +3,15 @@ import { ClinicsModule } from '../clinics';
 import { PatientsModule } from '../patients';
 import { PrivacyModule } from '../privacy';
 import { SchedulingModule } from '../scheduling';
+import { NotificationsController } from './notifications.controller';
+import { NotificationsService } from './notifications.service';
 import { ReminderPlanner } from './reminder-planner';
 import { ReminderSender } from './reminder-sender';
 
 @Module({
   imports: [ClinicsModule, PatientsModule, PrivacyModule, SchedulingModule],
-  providers: [ReminderPlanner, ReminderSender],
-  exports: [ReminderSender],
+  controllers: [NotificationsController],
+  providers: [NotificationsService, ReminderPlanner, ReminderSender],
+  exports: [NotificationsService, ReminderSender],
 })
 export class NotificationsModule {}
