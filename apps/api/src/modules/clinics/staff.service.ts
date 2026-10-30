@@ -369,6 +369,32 @@ export class StaffService {
   }
 
   /**
+   * The accounts of the people who hold one of these roles at a clinic today, for a domain
+   * that has to tell them something. The same test as sign-in: the role has begun and not
+   * ended, the clinic is open and the person has not left. It checks no access, because the
+   * answer is used and not shown.
+   */
+  async accountsHolding(
+    _ctx: TenantContext,
+    db: Db,
+    clinicId: string,
+    roles: readonly ClinicRole['role'][],
+  ): Promise<string[]> {
+    const clinic = (await this.clinicsOf(db)).get(clinicId);
+    if (!clinic || roles.length === 0) return [];
+    const rows = await db.staffAssignment.findMany({
+      where: {
+        ...openAt(clinicId, clinic),
+        role: { in: [...roles] },
+        staffMember: { status: 'active' },
+      },
+      include: { staffMember: { select: { accountId: true } } },
+    });
+    const holding = rows.filter((row) => inForce(row, clinic));
+    return [...new Set(holding.map((row) => row.staffMember.accountId))];
+  }
+
+  /**
    * Takes the rows of the person being changed and of the caller for the rest of the
    * transaction, always in the order of their IDs, so two admins who change each other wait
    * instead of blocking each other for good. Changes that involve one person then run one
