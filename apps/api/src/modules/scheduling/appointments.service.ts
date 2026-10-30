@@ -72,6 +72,15 @@ interface StatusChange {
 }
 
 /** Books appointments, moves them, and follows them to the day. */
+/** What another domain learns about an appointment that still stands. */
+export interface StandingAppointment {
+  patientId: string;
+  clinicId: string;
+  startsAt: Date;
+  /** The clinic's IANA zone. */
+  timeZone: string;
+}
+
 @Injectable()
 export class AppointmentsService {
   constructor(
@@ -256,12 +265,42 @@ export class AppointmentsService {
     });
   }
 
-  /** One appointment. Jobs may call it too, to ask whether an appointment still stands. */
+  /** One appointment, for a person to look at. The read is recorded. */
   async read(ctx: TenantContext, appointmentId: string): Promise<Appointment> {
     const db = this.db.for(ctx);
     const { row, grant } = await this.find(ctx, db, appointmentId, 'appointment:read');
     await this.recordRead(ctx, db, row, grant);
     return toAppointment(row);
+  }
+
+  /**
+   * The appointment while it still waits for the patient, which is while it is booked or
+   * confirmed, and null otherwise or for an ID that is no appointment of this group. For other
+   * domains that have a rule to apply, such as "send no reminder for a cancelled appointment".
+   * It checks no access and records nothing, because the answer decides something and is not
+   * shown to anyone. To show an appointment to a person, use `read`.
+   */
+  async standing(
+    ctx: TenantContext,
+    tx: Db,
+    appointmentId: string,
+  ): Promise<StandingAppointment | null> {
+    const row = await tx.appointment.findFirst({
+      where: {
+        id: appointmentId,
+        clinicGroupId: ctx.clinicGroupId,
+        status: { in: ['booked', 'confirmed'] },
+      },
+      select: {
+        patientId: true,
+        clinicId: true,
+        startsAt: true,
+        clinic: { select: { timeZone: true } },
+      },
+    });
+    if (!row) return null;
+    const { clinic, ...appointment } = row;
+    return { ...appointment, timeZone: clinic.timeZone };
   }
 
   /** A clinic's appointments on some days, for the day and week views. Staff only. */

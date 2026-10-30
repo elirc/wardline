@@ -343,6 +343,34 @@ describe('appointment reminders', () => {
       expect(await outcomes(id)).toEqual({ email: 'skipped: too_late', sms: 'skipped: too_late' });
     });
 
+    it('drops a reminder whose appointment begins while the run is still sending others', async () => {
+      const first = await book('10:00');
+      const second = await book('10:20');
+      const third = await book('10:40');
+      // The three emails go first and take longer than the tenth of a second that is left.
+      gateway.slowMs = 200;
+      await sender.sendDue(new Date(new Date(first.startsAt).getTime() - 100));
+
+      expect(await outcomes(first.id)).toEqual({ email: 'sent', sms: 'skipped: too_late' });
+      expect(await outcomes(second.id)).toEqual({ email: 'sent', sms: 'sent' });
+      expect(await outcomes(third.id)).toEqual({ email: 'sent', sms: 'sent' });
+    });
+
+    it('writes no audit entry about the appointment, whatever becomes of the reminder', async () => {
+      const sentOne = await book('10:00');
+      const cancelled = await book('10:20');
+      await t.prisma.appointment.update({
+        where: { id: cancelled.id },
+        data: { status: 'cancelled', cancelledReason: 'Asked to' },
+      });
+      await sender.sendDue(await whenAllAreDue());
+
+      expect(await outcomes(sentOne.id)).toEqual({ email: 'sent', sms: 'sent' });
+      expect(await outcomes(cancelled.id)).toEqual({ email: 'cancelled', sms: 'cancelled' });
+      const bySystem = { actorKind: 'system', resourceType: 'appointment' };
+      expect(await t.prisma.auditEvent.count({ where: bySystem })).toBe(0);
+    });
+
     it('tries again five minutes after a failure, and gives up after three', async () => {
       const { id } = await book('10:00');
       const [email] = await reminders(id);

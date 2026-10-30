@@ -4,7 +4,6 @@ import { systemContext, type TenantContext } from '../../platform/context';
 import { Database } from '../../platform/database';
 import { Scheduled } from '../../platform/events';
 import { MessageGateway } from '../../platform/messages';
-import { ProblemError } from '../../platform/problem';
 import { ClinicsService } from '../clinics';
 import { PatientReach } from '../patients';
 import { ConsentService } from '../privacy';
@@ -26,13 +25,8 @@ export const SKIPPED = {
   noAddress: 'no_address',
 } as const;
 
-/** What the job needs to know about the appointment. Null when it no longer stands. */
-interface Standing {
-  patientId: string;
-  clinicName: string;
-  timeZone: string;
-  startsAt: Date;
-}
+/** The clock of one run. It starts at the run's `now` and moves on while the run lasts. */
+type Clock = () => Date;
 
 type Outcome = Pick<
   Prisma.ReminderUncheckedUpdateInput,
@@ -69,13 +63,18 @@ export class ReminderSender {
    * row is visited once per run: one that keeps failing waits for the next run.
    */
   async sendDue(now = new Date()): Promise<number> {
+    // A run with a backlog can last many minutes. What is due is decided once, at `now`, and
+    // an attempt is dated `now` too, so the next try comes a little early and never late.
+    // Whether an appointment has begun is asked of this clock, when its message goes out.
+    const started = Date.now();
+    const clock: Clock = () => new Date(now.getTime() + Date.now() - started);
     let handled = 0;
     let after: DueReminder | undefined;
     for (;;) {
       const page = await dueReminders(this.db.unscoped, now, PAGE, after);
       for (let start = 0; start < page.length; start += AT_ONCE) {
         const results = await Promise.all(
-          page.slice(start, start + AT_ONCE).map((reminder) => this.handle(reminder, now)),
+          page.slice(start, start + AT_ONCE).map((reminder) => this.handle(reminder, now, clock)),
         );
         handled += results.filter(Boolean).length;
       }
@@ -85,15 +84,13 @@ export class ReminderSender {
   }
 
   /** False when another worker had the reminder, or when it could not be handled this time. */
-  private async handle(reminder: DueReminder, now: Date): Promise<boolean> {
+  private async handle(reminder: DueReminder, now: Date, clock: Clock): Promise<boolean> {
     const ctx = systemContext(reminder.clinicGroupId, JOB);
     try {
-      // Asked before the transaction, so that no reminder holds two connections at once.
-      const standing = await this.standing(ctx, reminder.appointmentId);
       return await this.db.transaction(ctx, async (tx) => {
         const claimed = await claimReminder(tx, ctx.clinicGroupId, reminder.id, now);
         if (!claimed) return false;
-        const outcome = await this.attempt(ctx, tx, { ...reminder, ...claimed }, standing, now);
+        const outcome = await this.attempt(ctx, tx, { ...reminder, ...claimed }, now, clock);
         await tx.reminder.update({ where: { id: reminder.id }, data: outcome });
         return true;
       });
@@ -104,36 +101,18 @@ export class ReminderSender {
     }
   }
 
-  /**
-   * Whether the appointment still waits for the patient, asked of Scheduling at the moment of
-   * sending. The event that made the reminder says only how things were.
-   */
-  private async standing(ctx: TenantContext, appointmentId: string): Promise<Standing | null> {
-    try {
-      const appointment = await this.appointments.read(ctx, appointmentId);
-      if (appointment.status !== 'booked' && appointment.status !== 'confirmed') return null;
-      const clinic = await this.clinics.get(ctx, appointment.clinicId);
-      return {
-        patientId: appointment.patient.id,
-        clinicName: clinic.name,
-        timeZone: appointment.timeZone,
-        startsAt: new Date(appointment.startsAt),
-      };
-    } catch (error) {
-      if (error instanceof ProblemError && error.status === 404) return null;
-      throw error;
-    }
-  }
-
   private async attempt(
     ctx: TenantContext,
     tx: Db,
     reminder: DueReminder & { attempts: number },
-    standing: Standing | null,
     now: Date,
+    clock: Clock,
   ): Promise<Outcome> {
+    // Asked of Scheduling with the row held, as late as it can be asked. The event that made
+    // the reminder says only how things were.
+    const standing = await this.appointments.standing(ctx, tx, reminder.appointmentId);
     if (!standing) return { status: 'cancelled' };
-    if (standing.startsAt <= now) return skipped(SKIPPED.tooLate);
+    if (standing.startsAt <= clock()) return skipped(SKIPPED.tooLate);
     const { channel } = reminder;
     const { patientId } = standing;
     // Consent first: without it the address is not even read.
@@ -141,6 +120,8 @@ export class ReminderSender {
     if (!consent.given) return skipped(SKIPPED.noConsent);
     const to = await this.reach.addressOf(ctx, tx, patientId, channel);
     if (!to) return skipped(SKIPPED.noAddress);
+    // Clinics answers on a connection of its own, for the length of one small read.
+    const { name: clinicName } = await this.clinics.get(ctx, standing.clinicId);
 
     const attempt = reminder.attempts + 1;
     const delivery = { clinicGroupId: ctx.clinicGroupId, patientId, reminderId: reminder.id };
@@ -149,7 +130,7 @@ export class ReminderSender {
       // the message and this transaction then fails, the next run asks again and the provider
       // sends nothing twice.
       await this.gateway.send(
-        { channel, to, ...reminderText(channel, standing) },
+        { channel, to, ...reminderText(channel, { ...standing, clinicName }) },
         `reminder.${reminder.id}`,
       );
     } catch (error) {
