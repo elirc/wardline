@@ -22,6 +22,9 @@ Option 2.
   stores only its hash. Roles are read on each request.
 - Staff sessions end after 15 idle minutes or 12 hours. Patient sessions end after 30 idle
   minutes.
+- A request that an app makes by itself on a timer, such as the question for new
+  notifications, needs a live session and does not count as activity. A screen that nobody
+  touches still reaches the idle limit.
 - Passwords use Argon2id. Staff need a second step at sign-in. It is a mock: the code appears
   on the `mock-partners` page. Until the second step is done, the session opens nothing
   except the sign-in routes themselves.
