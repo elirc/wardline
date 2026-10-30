@@ -23,7 +23,7 @@ CREATE TABLE "notifications" (
 CREATE INDEX "notifications_clinic_group_id_account_id_id_idx" ON "notifications"("clinic_group_id", "account_id", "id" DESC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "notifications_clinic_group_id_account_id_source_key_key" ON "notifications"("clinic_group_id", "account_id", "source_key");
+CREATE UNIQUE INDEX "notifications_clinic_group_id_account_id_kind_source_key_key" ON "notifications"("clinic_group_id", "account_id", "kind", "source_key");
 
 -- AddForeignKey
 ALTER TABLE "notifications" ADD CONSTRAINT "notifications_clinic_group_id_fkey" FOREIGN KEY ("clinic_group_id") REFERENCES "clinic_groups"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

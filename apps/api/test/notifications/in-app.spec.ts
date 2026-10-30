@@ -123,6 +123,10 @@ describe('in-app notifications', () => {
 
     it('refuses a cursor it did not make, and a caller that is no person', async () => {
       await as(w.as.nurse).get(`${NOTIFICATIONS}?cursor=nonsense`).expect(400);
+      // Well formed, and not one of ours.
+      const made = Buffer.from(JSON.stringify(['nope'])).toString('base64url');
+      const answer = await as(w.as.nurse).get(`${NOTIFICATIONS}?cursor=${made}`).expect(400);
+      expect(answer.body.code).toBe('invalid-cursor');
       const key: TenantContext = {
         clinicGroupId: w.group.id,
         actor: { kind: 'service', clientId: randomUUID(), permissions: ['clinic:read'] },
@@ -224,6 +228,23 @@ describe('in-app notifications', () => {
       for (const role of ['physician', 'nurse', 'front_desk', 'billing'] as const) {
         expect(await unreadOf(w.as[role])).toBe(0);
       }
+    });
+
+    it('tells the holders in the whole group when the permission reaches the whole group', async () => {
+      // A physician or a nurse may open break-glass anywhere in the group. No other role may.
+      const southRole = { clinic: w.south, role: 'physician' as const };
+      const southPhysician = await t.make.staff(w.group, [southRole]);
+      const southDesk = await t.make.staff(w.group, [{ clinic: w.south, role: 'front_desk' }]);
+
+      const told = await tell({ permission: 'break-glass:open', clinicId: w.north.id });
+
+      expect(told).toBe(3);
+      expect(await unreadOf(w.as.physician)).toBe(1);
+      expect(await unreadOf(w.as.nurse)).toBe(1);
+      expect(await unreadOf(asStaff(southPhysician, southRole))).toBe(1);
+      const desk = asStaff(southDesk, { clinic: w.south, role: 'front_desk' });
+      expect(await unreadOf(desk)).toBe(0);
+      expect(await unreadOf(w.as.clinic_admin)).toBe(0);
     });
 
     it('leaves out a role that has ended or not begun, and somebody who has left', async () => {
