@@ -39,6 +39,7 @@ model ClinicGroup {
   payers         Payer[]
 
   appointmentTypes AppointmentType[]
+  notifications    Notification[]
 
   @@map("clinic_groups")
 }
@@ -66,6 +67,7 @@ model Clinic {
   providerAvailability   ProviderAvailability[]
   availabilityExceptions AvailabilityException[]
   appointments           Appointment[]
+  notifications          Notification[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, name])

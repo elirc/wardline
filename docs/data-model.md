@@ -242,7 +242,11 @@ A patient's balance is always summed from statements and payments, never stored.
   Partitioned by month, and the application's
   database role can only insert and select.
 - `message_threads`, `messages`: between one patient and a clinic's care team.
-- `notifications`: in-app.
+- `notifications`: what a person is told inside the app. One row per account, with a `kind`,
+  the type and ID of the record to open, the clinic it concerns, `read_at`, and a `source_key`
+  that is unique per account, so telling twice makes one row. It holds no name and no detail of
+  a patient. The account is not a foreign key, because an operator's account belongs to
+  another group.
 - `message_deliveries`: one row per attempt to send an email or an SMS to a patient, with the
   channel, the attempt's number, `sent` or `failed`, and the reminder it was for. It holds
   neither the address nor the text. Rows are only added, and the application's database role
@@ -276,6 +280,8 @@ These indexes support the busiest screens. The schema has the rest.
 | Who opened this record | `audit_events (clinic_group_id, patient_id, occurred_at desc)` |
 | Unpublished events | `outbox_events (occurred_at)` where `published_at is null` |
 | Reminders that are due | `reminders (send_at, id)` where `status = 'pending'` |
+| A person's notifications | `notifications (clinic_group_id, account_id, id desc)` |
+| A person's unread count | `notifications (clinic_group_id, account_id)` where `read_at is null` |
 
 ## Expected size
 
