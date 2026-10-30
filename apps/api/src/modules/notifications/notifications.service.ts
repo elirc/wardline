@@ -14,7 +14,7 @@ import { POLICY, STAFF_ROLES, type Permission } from '@wardline/permissions';
 import type { TenantContext } from '../../platform/context';
 import { decodeCursor, toPage } from '../../platform/cursor';
 import { Database } from '../../platform/database';
-import { forbidden } from '../../platform/problem';
+import { forbidden, ProblemError } from '../../platform/problem';
 import { StaffService } from '../clinics';
 
 /**
@@ -27,11 +27,18 @@ export interface Notice {
   resource: { type: NotificationResource; id: string };
   /** The clinic it concerns, when there is one. */
   clinicId?: string;
-  /** Names what happened, usually by the event's ID. Telling twice with one key tells once. */
+  /**
+   * Names what happened, usually by the event's ID. Telling one person twice with one key and
+   * one kind tells them once. Two kinds may share a key.
+   */
   key: string;
 }
 
-/** Who to tell: these accounts, or everybody whose role at a clinic carries a permission. */
+/**
+ * Who to tell: these accounts, or the staff who may use a permission at a clinic. Those are
+ * the people whose role at that clinic carries it, and the people whose role carries it for
+ * the whole group, at whichever clinic they hold it.
+ */
 export type Audience =
   { accountIds: readonly string[] } | { permission: Permission; clinicId: string };
 
@@ -58,15 +65,13 @@ export class NotificationsService {
    * the two happen together, and pass the event's ID as the key when an event is the reason:
    * a repeat then adds nothing. Returns how many people were told for the first time.
    *
-   * A permission reaches the staff whose role at that clinic carries it today, for the clinic
-   * or for the whole group. It does not reach system admins, who hold no role at a clinic,
-   * nor patients.
+   * A permission reaches the staff who may use it at that clinic today. It does not reach
+   * system admins, who hold no role at a clinic, nor patients. Who is told is decided now: a
+   * person who loses the role later keeps the row, which names a record they can no longer
+   * open (D163).
    */
   async tell(ctx: TenantContext, tx: Db, notice: Notice, to: Audience): Promise<number> {
-    const accountIds =
-      'accountIds' in to
-        ? to.accountIds
-        : await this.staff.accountsHolding(ctx, tx, to.clinicId, rolesWith(to.permission));
+    const accountIds = 'accountIds' in to ? to.accountIds : await this.holders(ctx, tx, to);
     const { count } = await tx.notification.createMany({
       data: [...new Set(accountIds)].map((accountId) => ({
         clinicGroupId: ctx.clinicGroupId,
@@ -86,9 +91,8 @@ export class NotificationsService {
   async list(ctx: TenantContext, query: NotificationListQuery): Promise<NotificationList> {
     const mine = this.mine(ctx);
     const [after] = query.cursor ? decodeCursor(query.cursor, 1) : [];
-    // A cursor that is no ID of ours finds nothing, as the end of the list does.
     if (after !== undefined && !uuid.safeParse(after).success) {
-      return { items: [], nextCursor: null, unread: await this.unread(ctx) };
+      throw new ProblemError(400, 'invalid-cursor');
     }
     const db = this.db.for(ctx);
     const rows = await db.notification.findMany({
@@ -113,6 +117,21 @@ export class NotificationsService {
     return { unread: await this.unread(ctx) };
   }
 
+  private async holders(
+    ctx: TenantContext,
+    tx: Db,
+    { permission, clinicId }: { permission: Permission; clinicId: string },
+  ): Promise<string[]> {
+    const here = await this.staff.accountsHolding(
+      ctx,
+      tx,
+      rolesWith(permission, 'clinic'),
+      clinicId,
+    );
+    const anywhere = await this.staff.accountsHolding(ctx, tx, rolesWith(permission, 'group'));
+    return [...here, ...anywhere];
+  }
+
   private unread(ctx: TenantContext): Promise<number> {
     return this.db.for(ctx).notification.count({ where: { ...this.mine(ctx), readAt: null } });
   }
@@ -124,10 +143,7 @@ export class NotificationsService {
   }
 }
 
-/** The staff roles that may use a permission at their clinic, or everywhere in the group. */
-function rolesWith(permission: Permission) {
-  return STAFF_ROLES.filter((role) => {
-    const reach = POLICY[permission].reach[role];
-    return reach === 'clinic' || reach === 'group';
-  });
+/** The staff roles that may use a permission at their own clinic, or in the whole group. */
+function rolesWith(permission: Permission, reach: 'clinic' | 'group') {
+  return STAFF_ROLES.filter((role) => POLICY[permission].reach[role] === reach);
 }

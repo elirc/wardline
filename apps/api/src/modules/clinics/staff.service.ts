@@ -369,28 +369,31 @@ export class StaffService {
   }
 
   /**
-   * The accounts of the people who hold one of these roles at a clinic today, for a domain
-   * that has to tell them something. The same test as sign-in: the role has begun and not
-   * ended, the clinic is open and the person has not left. It checks no access, because the
-   * answer is used and not shown.
+   * The accounts of the people who hold one of these roles today, at one clinic or, without
+   * `clinicId`, at any clinic of the caller's group. For a domain that has to tell them
+   * something. The same test as sign-in: the role has begun and not ended, the clinic is open
+   * and the person has not left. It checks no access, because the answer is used and not shown.
    */
   async accountsHolding(
-    _ctx: TenantContext,
+    ctx: TenantContext,
     db: Db,
-    clinicId: string,
     roles: readonly ClinicRole['role'][],
+    clinicId?: string,
   ): Promise<string[]> {
-    const clinic = (await this.clinicsOf(db)).get(clinicId);
-    if (!clinic || roles.length === 0) return [];
+    if (roles.length === 0) return [];
+    // The group is named here and not left to `db`, which a job may have opened for every group.
+    const { clinicGroupId } = ctx;
+    const clinics = await this.clinicsOf(db, clinicGroupId);
     const rows = await db.staffAssignment.findMany({
       where: {
-        ...openAt(clinicId, clinic),
+        clinicGroupId,
+        ...(clinicId && { clinicId }),
         role: { in: [...roles] },
         staffMember: { status: 'active' },
       },
       include: { staffMember: { select: { accountId: true } } },
     });
-    const holding = rows.filter((row) => inForce(row, clinic));
+    const holding = rows.filter((row) => inForce(row, clinics.get(row.clinicId)));
     return [...new Set(holding.map((row) => row.staffMember.accountId))];
   }
 
@@ -440,9 +443,12 @@ export class StaffService {
     return tx.staffMember.findUniqueOrThrow({ where: { id }, include: withRoles });
   }
 
-  private async clinicsOf(db: Db): Promise<Clinics> {
+  private async clinicsOf(db: Db, clinicGroupId?: string): Promise<Clinics> {
     const now = new Date();
-    const rows = await db.clinic.findMany({ select: { id: true, timeZone: true, status: true } });
+    const rows = await db.clinic.findMany({
+      where: clinicGroupId ? { clinicGroupId } : {},
+      select: { id: true, timeZone: true, status: true },
+    });
     return new Map(
       rows.map(({ id, timeZone, status }) => [id, { status, today: localDateAt(now, timeZone) }]),
     );

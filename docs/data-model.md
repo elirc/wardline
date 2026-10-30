@@ -244,7 +244,7 @@ A patient's balance is always summed from statements and payments, never stored.
 - `message_threads`, `messages`: between one patient and a clinic's care team.
 - `notifications`: what a person is told inside the app. One row per account, with a `kind`,
   the type and ID of the record to open, the clinic it concerns, `read_at`, and a `source_key`
-  that is unique per account, so telling twice makes one row. It holds no name and no detail of
+  that is unique per account and kind, so telling twice makes one row. It holds no name and no detail of
   a patient. The account is not a foreign key, because an operator's account belongs to
   another group.
 - `message_deliveries`: one row per attempt to send an email or an SMS to a patient, with the

@@ -100,7 +100,7 @@ model Notification {
   resourceId    String    @map("resource_id") @db.Uuid
   /// The clinic it concerns, when there is one.
   clinicId      String?   @map("clinic_id") @db.Uuid
-  /// Names what happened, usually by the event's ID, so telling twice makes one row.
+  /// Names what happened, usually by the event's ID, so telling twice makes one row per kind.
   sourceKey     String    @map("source_key")
   readAt        DateTime? @map("read_at") @db.Timestamptz(3)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -108,7 +108,7 @@ model Notification {
   clinicGroup ClinicGroup @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
   clinic      Clinic?     @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
 
-  @@unique([clinicGroupId, accountId, sourceKey])
+  @@unique([clinicGroupId, accountId, kind, sourceKey])
   // A person's list, newest first. The index for counting what is unread leaves out rows that
   // were read, which this file cannot say, so it is in the migration.
   @@index([clinicGroupId, accountId, id(sort: Desc)])
