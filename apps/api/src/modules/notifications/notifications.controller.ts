@@ -7,7 +7,7 @@ import {
   type NotificationListQuery,
   type NotificationsRead,
 } from '@wardline/contracts';
-import { Ctx, SignedIn } from '../../platform/access';
+import { Background, Ctx, SignedIn } from '../../platform/access';
 import type { TenantContext } from '../../platform/context';
 import { ZodBody, ZodQuery } from '../../platform/validation';
 import { NotificationsService } from './notifications.service';
@@ -18,6 +18,8 @@ import { NotificationsService } from './notifications.service';
 export class NotificationsController {
   constructor(private readonly notifications: NotificationsService) {}
 
+  // The apps ask this once a minute by themselves, which must not keep a session alive.
+  @Background()
   @Get()
   list(
     @Ctx() ctx: TenantContext,

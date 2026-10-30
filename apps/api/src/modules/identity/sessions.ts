@@ -59,8 +59,16 @@ export class SessionService {
     return { token, sessionId: id };
   }
 
-  /** The session a cookie names, if it can still be used. Counts as activity. */
-  async find(token: unknown, now = new Date()): Promise<LiveSession | null> {
+  /**
+   * The session a cookie names, if it can still be used. Counts as activity, unless the call
+   * is one that an open app makes by itself: that finds the session and leaves its idle time
+   * running, so an unattended screen still signs out.
+   */
+  async find(
+    token: unknown,
+    now = new Date(),
+    { activity = true } = {},
+  ): Promise<LiveSession | null> {
     if (typeof token !== 'string' || token === '') return null;
     // Before sign-in there is no clinic group to scope to.
     const sessions = this.db.unscoped.session;
@@ -72,7 +80,7 @@ export class SessionService {
     if (session.account.status !== 'active') return null;
     const idle = now.getTime() - session.lastSeenAt.getTime();
     if (idle > IDLE_MS[session.account.kind]) return null;
-    if (idle > TOUCH_MS) {
+    if (activity && idle > TOUCH_MS) {
       await sessions.update({ where: { id: session.id }, data: { lastSeenAt: now } });
     }
     return session;
@@ -150,8 +158,13 @@ export class SessionAuthenticator extends Authenticator {
     super();
   }
 
-  async authenticate(request: AuthenticatedRequest): Promise<TenantContext | null> {
-    const session = await this.sessions.find(request.cookies?.[SESSION_COOKIE]);
+  async authenticate(
+    request: AuthenticatedRequest,
+    background = false,
+  ): Promise<TenantContext | null> {
+    const session = await this.sessions.find(request.cookies?.[SESSION_COOKIE], new Date(), {
+      activity: !background,
+    });
     if (!session) return null;
     if (awaitsMfa(session)) throw mfaRequired();
     const actor = await this.sessions.actorOf(session);

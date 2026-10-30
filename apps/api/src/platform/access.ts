@@ -29,11 +29,23 @@ export const SignedIn = () => access({ type: 'signed-in' });
 export const RequirePermission = (permission: Permission) =>
   access({ type: 'permission', permission });
 
+const BACKGROUND = 'wardline:background';
+/**
+ * A route that an open app asks by itself, on a timer, with nobody at the keyboard. It needs a
+ * session like any other route, and calling it does not count as activity: a session that
+ * only such calls reach still ends at its idle limit (ADR 7).
+ */
+export const Background = () => SetMetadata(BACKGROUND, true);
+
 export type AuthenticatedRequest = Request & { id?: string; tenant?: TenantContext };
 
 /** Works out who is calling. The identity module provides the real one. */
 export abstract class Authenticator {
-  abstract authenticate(request: AuthenticatedRequest): Promise<TenantContext | null>;
+  /** `background` is true for a call that must not keep the session from going idle. */
+  abstract authenticate(
+    request: AuthenticatedRequest,
+    background?: boolean,
+  ): Promise<TenantContext | null>;
 }
 
 /** Runs before every route. A route that does not say who may call it is refused. */
@@ -56,7 +68,9 @@ export class AccessGuard implements CanActivate {
     if (route.type === 'public') return true;
 
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const tenant = await this.authenticator?.authenticate(request);
+    const targets = [context.getHandler(), context.getClass()];
+    const background = this.reflector.getAllAndOverride<boolean>(BACKGROUND, targets) === true;
+    const tenant = await this.authenticator?.authenticate(request, background);
     if (!tenant) throw unauthenticated();
     request.tenant = tenant;
 
