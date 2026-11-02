@@ -44,6 +44,7 @@ model Patient {
   clinics    PatientClinic[]
   versions   PatientRecordVersion[]
   consents   Consent[]
+  allergies  Allergy[]
   contacts   PatientContact[]
   policies   InsurancePolicy[]
 
@@ -79,7 +80,7 @@ model PatientRecordVersion {
   id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   clinicGroupId String   @map("clinic_group_id") @db.Uuid
   patientId     String   @map("patient_id") @db.Uuid
-  /// The table that changed, such as "patient", and the row in it.
+  /// The table that changed, such as "patient" or "allergy", and the row in it.
   entityType    String   @map("entity_type")
   entityId      String   @map("entity_id") @db.Uuid
   /// A key of PATIENT_FIELD_GROUPS in @wardline/permissions.
@@ -187,4 +188,48 @@ model InsurancePolicy {
   @@unique([clinicGroupId, id])
   @@index([clinicGroupId, patientId])
   @@map("insurance_policies")
+}
+
+/// As the person who recorded it judged it. `unknown` means nobody said.
+enum AllergySeverity {
+  mild
+  moderate
+  severe
+  unknown
+
+  @@map("allergy_severity")
+}
+
+enum AllergyStatus {
+  active
+  /// It no longer applies. The row stays.
+  void
+  /// It should never have been recorded, for instance on the wrong patient.
+  entered_in_error
+
+  @@map("allergy_status")
+}
+
+/// What staff typed about an allergy. Nothing reads the text, compares it with an order or
+/// acts on it. A row is never edited or deleted: it is voided, with who and why.
+model Allergy {
+  id            String          @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String          @map("clinic_group_id") @db.Uuid
+  patientId     String          @map("patient_id") @db.Uuid
+  substance     String
+  reaction      String?
+  severity      AllergySeverity
+  status        AllergyStatus   @default(active)
+  /// The account that recorded it. Empty when the system did.
+  recordedBy    String?         @map("recorded_by") @db.Uuid
+  voidedBy      String?         @map("voided_by") @db.Uuid
+  voidedAt      DateTime?       @map("voided_at") @db.Timestamptz(3)
+  voidReason    String?         @map("void_reason")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  // IDs are uuidv7, so this index also gives a patient's allergies in the order they were recorded.
+  @@index([clinicGroupId, patientId, id])
+  @@map("allergies")
 }
