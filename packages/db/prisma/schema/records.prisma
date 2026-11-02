@@ -49,6 +49,7 @@ model Patient {
 
   appointments Appointment[]
   messageDeliveries MessageDelivery[]
+  waitlistEntries WaitlistEntry[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, recordNumber])

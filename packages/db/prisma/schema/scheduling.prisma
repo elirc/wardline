@@ -12,6 +12,8 @@ model Provider {
   availability ProviderAvailability[]
   exceptions   AvailabilityException[]
   appointments Appointment[]
+  waitlistEntries WaitlistEntry[]
+  waitlistOffers  WaitlistOffer[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, staffMemberId])
@@ -86,6 +88,7 @@ model AppointmentType {
 
   clinicGroup ClinicGroup @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
   appointments Appointment[]
+  waitlistEntries WaitlistEntry[]
 
   @@unique([clinicGroupId, id])
   @@map("appointment_types")
@@ -132,6 +135,7 @@ model Appointment {
   rescheduledFrom Appointment?    @relation("AppointmentMove", fields: [clinicGroupId, rescheduledFromId], references: [clinicGroupId, id], onDelete: Restrict)
   rescheduledTo   Appointment?    @relation("AppointmentMove")
   reminders       Reminder[]
+  waitlistOffers  WaitlistOffer[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, rescheduledFromId])
@@ -140,4 +144,68 @@ model Appointment {
   // which this file cannot say, so it is in the migration.
   @@index([clinicGroupId, clinicId, startsAt])
   @@map("appointments")
+}
+
+/// Someone who would take an earlier appointment at a clinic. Whoever has waited longest is
+/// offered a free slot first. An entry leaves the list by getting a deleted_at, when it is
+/// removed or when its offer is accepted.
+model WaitlistEntry {
+  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId      String    @map("clinic_group_id") @db.Uuid
+  patientId          String    @map("patient_id") @db.Uuid
+  clinicId           String    @map("clinic_id") @db.Uuid
+  typeId             String    @map("type_id") @db.Uuid
+  /// Empty when any provider will do.
+  providerId         String?   @map("provider_id") @db.Uuid
+  /// Dates on the clinic's calendar, both included.
+  earliest           DateTime  @db.Date
+  latest             DateTime  @db.Date
+  /// Not a foreign key, see "who did it" in docs/data-model.md.
+  createdByAccountId String?   @map("created_by_account_id") @db.Uuid
+  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient  Patient         @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic   Clinic          @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+  type     AppointmentType @relation(fields: [clinicGroupId, typeId], references: [clinicGroupId, id], onDelete: Restrict)
+  provider Provider?       @relation(fields: [clinicGroupId, providerId], references: [clinicGroupId, id], onDelete: Restrict)
+  offers   WaitlistOffer[]
+
+  @@unique([clinicGroupId, id])
+  @@index([clinicGroupId, clinicId, createdAt])
+  @@map("waitlist_entries")
+}
+
+enum WaitlistOfferStatus {
+  offered
+  accepted
+  declined
+  expired
+  withdrawn
+
+  @@map("waitlist_offer_status")
+}
+
+/// A free slot held out to one entry until expires_at. A slot has one open offer at a time,
+/// and an entry too. The database checks both.
+model WaitlistOffer {
+  id            String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String              @map("clinic_group_id") @db.Uuid
+  entryId       String              @map("entry_id") @db.Uuid
+  providerId    String              @map("provider_id") @db.Uuid
+  startsAt      DateTime            @map("starts_at") @db.Timestamptz(3)
+  endsAt        DateTime            @map("ends_at") @db.Timestamptz(3)
+  expiresAt     DateTime            @map("expires_at") @db.Timestamptz(3)
+  status        WaitlistOfferStatus @default(offered)
+  /// The appointment that accepting it made.
+  appointmentId String?             @map("appointment_id") @db.Uuid
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  entry       WaitlistEntry @relation(fields: [clinicGroupId, entryId], references: [clinicGroupId, id], onDelete: Restrict)
+  provider    Provider      @relation(fields: [clinicGroupId, providerId], references: [clinicGroupId, id], onDelete: Restrict)
+  appointment Appointment?  @relation(fields: [clinicGroupId, appointmentId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@index([clinicGroupId, entryId])
+  @@map("waitlist_offers")
 }
