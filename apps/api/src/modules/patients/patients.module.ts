@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PrivacyModule } from '../privacy';
+import { AllergiesController } from './allergies.controller';
+import { AllergiesService } from './allergies.service';
 import { PatientAccess } from './patient-access';
 import { PatientConsentsController } from './patient-consents.controller';
 import { PatientReach } from './patient-reach';
@@ -9,8 +11,13 @@ import { RecordChanges } from './record-changes';
 
 @Module({
   imports: [PrivacyModule],
-  controllers: [PatientConsentsController, PatientsController, PayersController],
-  providers: [PatientAccess, PatientReach, PatientsService, RecordChanges],
+  controllers: [
+    AllergiesController,
+    PatientConsentsController,
+    PatientsController,
+    PayersController,
+  ],
+  providers: [AllergiesService, PatientAccess, PatientReach, PatientsService, RecordChanges],
   exports: [PatientAccess, PatientReach, PatientsService],
 })
 export class PatientsModule {}

@@ -163,7 +163,8 @@ erDiagram
 - `attachments`: file name, type, size, `sha256`, `storage_key`. The file is on a volume, and
   downloads go through the API so that they are checked and audited.
 - `allergies`: `substance`, `reaction` and `severity` as entered by staff. Nothing compares
-  them with prescriptions.
+  them with prescriptions. `status` is `active`, `void` or `entered_in_error`, and a row that
+  is not active says who voided it, when and why. A check constraint requires the reason.
 - `patient_record_versions`: `entity_type`, `entity_id`, `field_group`, `before`, `after`,
   `changed_by`. Written in the same transaction as the change. `before` and `after` hold only
   the fields that changed. Rows are only added.

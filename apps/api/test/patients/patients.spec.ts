@@ -284,14 +284,15 @@ describe('the patient register over HTTP', () => {
       contact: { phone: null, email: null, address: null, emergency: null },
       demographics,
       insurance: { policies: [] },
+      allergies: [],
     });
     type Group = keyof ReturnType<typeof groups>;
 
-    // Allergies have no table yet. They are still withheld by name from the roles that may
-    // not read them.
+    // Nothing is recorded in contact, insurance or allergies here. A group is still withheld
+    // by name from the roles that may not read it.
     it.each<[StaffRole, Group[], string[]]>([
-      ['physician', ['identity', 'contact', 'demographics'], ['insurance']],
-      ['nurse', ['identity', 'contact', 'demographics'], ['insurance']],
+      ['physician', ['identity', 'contact', 'demographics', 'allergies'], ['insurance']],
+      ['nurse', ['identity', 'contact', 'demographics', 'allergies'], ['insurance']],
       ['front_desk', ['identity', 'contact', 'demographics', 'insurance'], ['allergies']],
       ['billing', ['identity', 'contact', 'insurance'], ['demographics', 'allergies']],
       ['clinic_admin', ['identity', 'contact'], ['demographics', 'insurance', 'allergies']],
