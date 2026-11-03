@@ -44,11 +44,21 @@ import { decodeCursor, toPage } from '../../platform/cursor';
 import { Database } from '../../platform/database';
 import { Outbox } from '../../platform/events';
 import { conflict, forbidden, notFound, ProblemError, unprocessable } from '../../platform/problem';
+import { activeAllergies } from './allergies.service';
 import { PatientAccess } from './patient-access';
 import { findSamePeople, lockPersonIdentity, searchPatients } from './patients.sql';
 import { accountOf, changesBetween, RecordChanges, type Fields } from './record-changes';
 
 const GROUPS = Object.keys(PATIENT_FIELD_GROUPS) as PatientFieldGroup[];
+
+// Clinic names are Clinics' data, read here through the registration rows.
+const WITH_CLINICS = {
+  clinics: { select: { clinic: { select: { id: true, name: true } } } },
+} satisfies Prisma.PatientInclude;
+
+type RegisteredAt = { clinics: { clinic: { id: string; name: string } }[] };
+const clinicsOf = (patient: RegisteredAt) =>
+  patient.clinics.map(({ clinic }) => clinic).sort((a, b) => a.name.localeCompare(b.name));
 
 // Prisma hands a `date` column over as midnight UTC, so both directions stay in UTC and the
 // day never shifts with the server's time zone.
@@ -127,8 +137,7 @@ export class PatientsService {
     const grant = await this.access.require(ctx, tx, patientId, 'patient:read');
     const patient = await tx.patient.findFirstOrThrow({
       where: { id: patientId, clinicGroupId: ctx.clinicGroupId },
-      // Clinic names are Clinics' data, read here through the registration rows.
-      include: { clinics: { select: { clinic: { select: { id: true, name: true } } } } },
+      include: WITH_CLINICS,
     });
     const asked = (group: PatientFieldGroup) => groups.includes(group);
     // Not read at all unless it will be shown.
@@ -140,23 +149,21 @@ export class PatientsService {
         demographics: demographicsOf(patient),
         contact: wanted('contact') ? await this.contactsOf(tx, patientId) : undefined,
         insurance: wanted('insurance') ? await this.insuranceOf(tx, patientId) : undefined,
-        // Nothing is recorded here until allergies have a table.
-        allergies: undefined,
+        allergies: wanted('allergies') ? await activeAllergies(ctx, tx, patientId) : undefined,
       },
       grant.allows,
     );
-    const { identity, demographics, contact, insurance } = shown;
+    const { identity, demographics, contact, insurance, allergies } = shown;
     const record: PatientRecord = {
       id: patient.id,
       status: patient.status,
       version: patient.version,
-      clinics: patient.clinics
-        .map(({ clinic }) => clinic)
-        .sort((a, b) => a.name.localeCompare(b.name)),
+      clinics: clinicsOf(patient),
       ...(identity && asked('identity') && { identity }),
       ...(demographics && asked('demographics') && { demographics }),
       ...(contact && { contact }),
       ...(insurance && { insurance }),
+      ...(allergies && { allergies }),
       withheld: withheld.filter(asked),
     };
     await this.audit.recordAlways(ctx, tx, {

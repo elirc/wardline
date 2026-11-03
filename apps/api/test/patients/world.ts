@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Clinic, StaffRole } from '@wardline/db';
+import type { Role } from '@wardline/permissions';
 import type { TenantContext, TestApp } from '../app';
 
 /**
@@ -44,6 +45,11 @@ export async function makeWorld(t: TestApp) {
     clinicGroupId: group.id,
     actor: { kind: 'operator', accountId: randomUUID() },
   });
+  /** Any of the seven roles, placed where it is closest to Lovelace: at North, or as herself. */
+  const as = (role: Role): TenantContext => {
+    if (role === 'system_admin') return operator();
+    return role === 'patient' ? portal(lovelace) : staff(role);
+  };
 
   return {
     group,
@@ -57,6 +63,7 @@ export async function makeWorld(t: TestApp) {
     staff,
     portal,
     operator,
+    as,
   };
 }
 
