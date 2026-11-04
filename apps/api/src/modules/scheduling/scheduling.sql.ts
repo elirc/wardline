@@ -132,3 +132,45 @@ export async function lockIdempotencyKey(
   // The cast is there because Prisma cannot read a column of type void.
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${name}::text, 0))::text`;
 }
+
+export interface OfferedPlace extends Span {
+  patientId: string;
+  typeId: string;
+  clinicId: string;
+  providerId: string;
+  /** How many appointments the provider's hours allow at that time. */
+  capacity: number;
+  bookedByAccountId: string | null;
+}
+
+/**
+ * Writes the appointment of an accepted waitlist offer, unless the provider's places at that
+ * time are gone. The count and the insert are one statement, with the same overlap rule as
+ * `countPlacesTaken`. Answers the new appointment's ID, or null when nothing was written.
+ */
+export async function insertIfPlaceLeft(
+  tx: Db,
+  clinicGroupId: string,
+  place: OfferedPlace,
+): Promise<string | null> {
+  const { patientId, typeId, clinicId, providerId, startsAt, endsAt } = place;
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    INSERT INTO appointments
+      (clinic_group_id, patient_id, clinic_id, provider_id, type_id,
+       starts_at, ends_at, booked_by_account_id, updated_at)
+    SELECT ${clinicGroupId}::uuid, ${patientId}::uuid, ${clinicId}::uuid, ${providerId}::uuid,
+           ${typeId}::uuid, ${startsAt}::timestamptz, ${endsAt}::timestamptz,
+           ${place.bookedByAccountId}::uuid, now()
+    WHERE (
+      SELECT count(*)
+      FROM appointments
+      WHERE clinic_group_id = ${clinicGroupId}::uuid
+        AND provider_id = ${providerId}::uuid
+        AND status <> 'cancelled'
+        AND starts_at < ${endsAt}::timestamptz
+        AND starts_at > ${startsAt}::timestamptz - interval '24 hours'
+        AND ends_at > ${startsAt}::timestamptz
+    ) < ${place.capacity}::int
+    RETURNING id`;
+  return rows[0]?.id ?? null;
+}
