@@ -65,6 +65,9 @@ their names in `withheld`.
 - `patient.history:read` shows past versions, limited to the field groups the person may read.
 - Whoever holds `patient.insurance:read` can list the payers of the clinic group, which a
   policy names. The list has names and codes only, and nothing about a patient.
+- The referral summary, `GET /patients/:id/summary`, needs `patient:read`. It holds identity,
+  contact, insurance and active allergies, each only for a reader who may read that field
+  group, and names the others in `withheld`.
 - Allergies are recorded and voided with `patient.allergies:update`. Nobody edits or deletes
   one.
 
