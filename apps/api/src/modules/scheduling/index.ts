@@ -9,4 +9,5 @@ export {
 } from './slot-reservations';
 export { SlotsService } from './slots.service';
 export { SchedulingModule } from './scheduling.module';
+export { WaitlistOffers } from './waitlist-offers';
 export { WaitlistService } from './waitlist.service';
