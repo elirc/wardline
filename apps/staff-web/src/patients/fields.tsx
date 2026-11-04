@@ -1,4 +1,4 @@
-import type { PatientFieldGroup, PatientSex } from '@wardline/contracts';
+import type { PatientFieldGroup, PatientHistoryGroup, PatientSex } from '@wardline/contracts';
 import type { Permission } from '@wardline/permissions';
 import { ApiError, SelectField, TextField } from '@wardline/ui';
 import { useState } from 'react';
@@ -13,6 +13,12 @@ export const GROUP_LABELS: Record<PatientFieldGroup, string> = {
   allergies: 'Allergies',
 };
 export const GROUPS = Object.keys(GROUP_LABELS) as PatientFieldGroup[];
+
+/** The history also tells of the files in the chart, which are no field group of the record. */
+export const HISTORY_GROUP_LABELS: Record<PatientHistoryGroup, string> = {
+  ...GROUP_LABELS,
+  attachments: 'Attachments',
+};
 
 export const EDIT_PERMISSION: Record<EditableGroup, Permission> = {
   identity: 'patient:update',
