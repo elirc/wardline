@@ -340,19 +340,27 @@ export type PatientReferralSummary = z.infer<typeof patientReferralSummary>;
 
 // GET /patients/:id/history
 
+/**
+ * What the history is shown or withheld by: the field groups of the record, and the files in
+ * the chart, which have a permission of their own.
+ */
+export const patientHistoryGroup = z.enum([...patientFieldGroup.options, 'attachments']);
+export type PatientHistoryGroup = z.infer<typeof patientHistoryGroup>;
+
 /** The kinds of row that make up a record, and that its history tells apart. */
 export const patientRecordEntity = z.enum([
   'patient',
   'patient-contact',
   'insurance-policy',
   'allergy',
+  'attachment',
 ]);
 export type PatientRecordEntity = z.infer<typeof patientRecordEntity>;
 
 /** One change to one row. `before` and `after` hold only the fields that changed. */
 export const patientRecordChange = z.object({
   id,
-  fieldGroup: patientFieldGroup,
+  fieldGroup: patientHistoryGroup,
   /** The row that changed. For a policy, `entityId` is the `id` that the record shows. */
   entityType: patientRecordEntity,
   entityId: id,
@@ -372,7 +380,7 @@ export type PatientRecordChange = z.infer<typeof patientRecordChange>;
 
 /** Newest first. Changes to the groups in `withheld` are left out. */
 export const patientHistoryResponse = page(patientRecordChange).extend({
-  withheld: z.array(patientFieldGroup),
+  withheld: z.array(patientHistoryGroup),
 });
 export type PatientHistoryResponse = z.infer<typeof patientHistoryResponse>;
 export const patientHistoryQuery = pageQuery;

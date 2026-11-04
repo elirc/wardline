@@ -6,7 +6,7 @@ import { Link, useParams } from 'react-router';
 import { useClinic } from '../identity/clinic';
 import { useSession } from '../identity/session';
 import { fetchHistory, historyKey, ON_REQUEST_ONLY } from './api';
-import { formatDate, GROUP_LABELS, languageName, SEX_LABELS } from './fields';
+import { formatDate, HISTORY_GROUP_LABELS, languageName, SEX_LABELS } from './fields';
 
 const FIELDS: Record<string, [label: string, show?: (value: string) => string]> = {
   givenName: ['Given name'],
@@ -73,8 +73,8 @@ export function PatientHistoryPage() {
       {withheld.length > 0 && (
         <Notice>
           Changes to these parts are not shown to your role:{' '}
-          {withheld.map((group) => GROUP_LABELS[group].toLowerCase()).join(', ')}. There may or may
-          not be any.
+          {withheld.map((group) => HISTORY_GROUP_LABELS[group].toLowerCase()).join(', ')}. There may
+          or may not be any.
         </Notice>
       )}
       {history.isSuccess && changes.length === 0 && <EmptyState title="No changes to show" />}
@@ -95,7 +95,7 @@ export function PatientHistoryPage() {
                 <td>{formatAtClinic(new Date(change.changedAt), zone)}</td>
                 <td>{who(change.changedBy)}</td>
                 <td>
-                  {GROUP_LABELS[change.fieldGroup]}
+                  {HISTORY_GROUP_LABELS[change.fieldGroup]}
                   {change.contactKind && `: ${CONTACTS[change.contactKind]}`}
                 </td>
                 <td>
