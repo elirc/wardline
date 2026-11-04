@@ -16,6 +16,7 @@ import {
   type PatientInsurance,
   type PatientRecord,
   type PatientRecordEntity,
+  type PatientReferralSummary,
   type PatientSearchRequest,
   type PatientSummary,
   type Payer,
@@ -50,6 +51,13 @@ import { findSamePeople, lockPersonIdentity, searchPatients } from './patients.s
 import { accountOf, changesBetween, RecordChanges, type Fields } from './record-changes';
 
 const GROUPS = Object.keys(PATIENT_FIELD_GROUPS) as PatientFieldGroup[];
+/** What a referral summary holds, in the order `withheld` names them. */
+const SUMMARY_GROUPS = [
+  'identity',
+  'contact',
+  'insurance',
+  'allergies',
+] as const satisfies readonly PatientFieldGroup[];
 
 // Clinic names are Clinics' data, read here through the registration rows.
 const WITH_CLINICS = {
@@ -179,6 +187,31 @@ export class PatientsService {
   /** `open`, for a request that has no transaction of its own. */
   read(ctx: TenantContext, patientId: string): Promise<PatientRecord> {
     return this.open(ctx, this.db.for(ctx), patientId);
+  }
+
+  /**
+   * One page about a patient for a referral: identity, contact, insurance and active
+   * allergies, without the field groups the caller may not read.
+   */
+  async summary(ctx: TenantContext, patientId: string): Promise<PatientReferralSummary> {
+    const db = this.db.for(ctx);
+    const grant = await this.access.require(ctx, db, patientId, 'patient:read');
+    const patient = await db.patient.findFirstOrThrow({
+      where: { id: patientId, clinicGroupId: ctx.clinicGroupId },
+      include: WITH_CLINICS,
+    });
+    const visible = SUMMARY_GROUPS.filter((group) => grant.allows(PATIENT_FIELD_GROUPS[group]));
+    const shows = (group: (typeof SUMMARY_GROUPS)[number]) => visible.includes(group);
+    return {
+      patientId,
+      generatedAt: new Date().toISOString(),
+      clinics: clinicsOf(patient),
+      ...(shows('identity') && { identity: identityOf(patient) }),
+      ...(shows('contact') && { contact: await this.contactsOf(db, patientId) }),
+      ...(shows('insurance') && { insurance: await this.insuranceOf(db, patientId) }),
+      ...(shows('allergies') && { allergies: await activeAllergies(ctx, db, patientId) }),
+      withheld: SUMMARY_GROUPS.filter((group) => !shows(group)),
+    };
   }
 
   async search(ctx: TenantContext, request: PatientSearchRequest): Promise<Page<PatientSummary>> {

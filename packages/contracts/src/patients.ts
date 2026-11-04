@@ -313,6 +313,31 @@ export const voidAllergyRequest = z.object({
 });
 export type VoidAllergyRequest = z.infer<typeof voidAllergyRequest>;
 
+// GET /patients/:id/summary
+
+/** The field groups a summary can hold. */
+export const patientSummaryFieldGroup = patientFieldGroup.exclude(['demographics']);
+export type PatientSummaryFieldGroup = z.infer<typeof patientSummaryFieldGroup>;
+
+/**
+ * One page about a patient, to print and send with a referral: who they are, how to reach
+ * them, who insures them and their active allergies, as far as the reader may see them.
+ * `withheld` works as it does in `patientRecord`. A screen prints it as it is and adds
+ * nothing of its own.
+ */
+export const patientReferralSummary = z.object({
+  patientId: id,
+  /** Print it on the page. A summary says what was recorded at this moment. */
+  generatedAt: instant,
+  clinics: z.array(z.object({ id, name: z.string() })),
+  identity: patientIdentity.optional(),
+  contact: patientContacts.optional(),
+  insurance: patientInsurance.optional(),
+  allergies: z.array(allergy).optional(),
+  withheld: z.array(patientSummaryFieldGroup),
+});
+export type PatientReferralSummary = z.infer<typeof patientReferralSummary>;
+
 // GET /patients/:id/history
 
 /** The kinds of row that make up a record, and that its history tells apart. */

@@ -54,6 +54,12 @@ export class PatientsController {
     return this.patients.read(ctx, id);
   }
 
+  @RequirePermission('patient:read')
+  @Get(':id/summary')
+  summary(@Ctx() ctx: TenantContext, @IdParam() id: string) {
+    return this.patients.summary(ctx, id);
+  }
+
   @RequirePermission('patient:update')
   @Patch(':id/identity')
   updateIdentity(
