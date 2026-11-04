@@ -45,6 +45,7 @@ model Patient {
   versions   PatientRecordVersion[]
   consents   Consent[]
   allergies  Allergy[]
+  attachments Attachment[]
   contacts   PatientContact[]
   policies   InsurancePolicy[]
 
@@ -80,10 +81,10 @@ model PatientRecordVersion {
   id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   clinicGroupId String   @map("clinic_group_id") @db.Uuid
   patientId     String   @map("patient_id") @db.Uuid
-  /// The table that changed, such as "patient" or "allergy", and the row in it.
+  /// The table that changed, such as "patient" or "attachment", and the row in it.
   entityType    String   @map("entity_type")
   entityId      String   @map("entity_id") @db.Uuid
-  /// A key of PATIENT_FIELD_GROUPS in @wardline/permissions.
+  /// A key of PATIENT_HISTORY_GROUPS in @wardline/permissions.
   fieldGroup    String   @map("field_group")
   /// Only the fields that changed. `before` is empty for a new row, `after` for a removed one.
   before        Json?
@@ -232,4 +233,40 @@ model Allergy {
   // IDs are uuidv7, so this index also gives a patient's allergies in the order they were recorded.
   @@index([clinicGroupId, patientId, id])
   @@map("allergies")
+}
+
+enum AttachmentStatus {
+  active
+  /// Taken off the chart. The row and the file stay.
+  void
+
+  @@map("attachment_status")
+}
+
+/// A file in a patient's chart. The bytes are on the file volume under `storageKey`, which is
+/// `{clinic group}/{uuid}` and never the name somebody gave the file.
+model Attachment {
+  id            String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String           @map("clinic_group_id") @db.Uuid
+  patientId     String           @map("patient_id") @db.Uuid
+  /// For people to read. Never used as a path.
+  fileName      String           @map("file_name")
+  /// What the first bytes say the file is, not what the upload claimed.
+  contentType   String           @map("content_type")
+  sizeBytes     Int              @map("size_bytes")
+  sha256        String
+  storageKey    String           @map("storage_key")
+  status        AttachmentStatus @default(active)
+  /// The account that uploaded it, who alone may void it. Empty when the system did.
+  uploadedBy    String?          @map("uploaded_by") @db.Uuid
+  voidedBy      String?          @map("voided_by") @db.Uuid
+  voidedAt      DateTime?        @map("voided_at") @db.Timestamptz(3)
+  voidReason    String?          @map("void_reason")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, storageKey])
+  @@index([clinicGroupId, patientId, id])
+  @@map("attachments")
 }
