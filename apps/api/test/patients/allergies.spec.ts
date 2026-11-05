@@ -125,6 +125,31 @@ describe('allergies over HTTP', () => {
       expect(await t.prisma.allergy.count()).toBe(0);
     });
 
+    it('moves the version of the record, and asks for none', async () => {
+      caller = w.staff('nurse');
+      const version = async () =>
+        (await t.prisma.patient.findUniqueOrThrow({ where: { id: w.lovelace.id } })).version;
+      const before = await version();
+      // Two people who each add an allergy both succeed.
+      const answers = await Promise.all([record(), record({ ...penicillin, substance: 'Latex' })]);
+      expect(answers.map((answer) => answer.status)).toEqual([201, 201]);
+      expect(await version()).toBe(before + 2);
+
+      await voidIt(answers[0]?.body.id).expect(200);
+      expect(await version()).toBe(before + 3);
+      // A refused void changes nothing, so the version stays.
+      await voidIt(answers[0]?.body.id).expect(409);
+      expect(await version()).toBe(before + 3);
+
+      // Somebody who read the record before these changes has to read it again.
+      const outdated = await t
+        .http()
+        .patch(`${PATIENTS}/${w.lovelace.id}/demographics`)
+        .send({ version: before, language: 'fr' })
+        .expect(409);
+      expect(outdated.body.code).toBe('outdated-version');
+    });
+
     it('records nothing at all when the audit entry cannot be written', async () => {
       const broken = { ...w.staff('nurse'), sessionId: 'not-a-uuid' };
       const allergies = t.app.get(AllergiesService);
@@ -202,6 +227,14 @@ describe('allergies over HTTP', () => {
       });
     });
 
+    it('works for an inactive patient too, so that a wrong entry can always be corrected', async () => {
+      const latex = await stored();
+      await t.prisma.patient.update({ where: { id: w.lovelace.id }, data: { status: 'inactive' } });
+      caller = w.staff('nurse');
+      const { body } = await voidIt(latex.id).expect(200);
+      expect(body.status).toBe('entered_in_error');
+    });
+
     it('needs a reason, and a status other than active', async () => {
       const latex = await stored();
       caller = w.staff('nurse');
@@ -223,12 +256,20 @@ describe('allergies over HTTP', () => {
       expect(await audits('patient.allergies:update')).toHaveLength(1);
     });
 
-    it('cannot be done in the database either without a reason, and nothing is deleted', async () => {
+    it('cannot be done in the database either without a reason, and nothing is deleted or rewritten', async () => {
       const latex = await stored();
       const change = { where: { id: latex.id }, data: { status: 'void' as const } };
       await expect(t.prisma.allergy.update(change)).rejects.toThrow();
       const db = t.app.get(Database).for({ clinicGroupId: w.group.id });
       await expect(db.allergy.deleteMany()).rejects.toThrow(/permission denied/);
+      for (const data of [
+        { substance: 'Pollen' },
+        { reaction: 'None' },
+        { severity: 'mild' as const },
+      ]) {
+        await expect(db.allergy.updateMany({ data })).rejects.toThrow(/permission denied/);
+      }
+      expect(await t.prisma.allergy.findMany()).toMatchObject([{ substance: 'Latex' }]);
       expect(await t.prisma.allergy.findMany()).toMatchObject([{ id: latex.id, status: 'active' }]);
     });
   });

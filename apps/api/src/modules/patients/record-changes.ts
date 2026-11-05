@@ -12,7 +12,7 @@ export type Fields = Record<string, string | null>;
 
 /** What one edit did to one row. `before` is empty for a new row, `after` for a removed one. */
 export interface RecordChange {
-  /** Also the resource type in the audit log: `patient`, `patient-contact`, `insurance-policy`. */
+  /** Also the resource type in the audit log, such as `patient-contact` or `allergy`. */
   entityType: string;
   entityId: string;
   before: Fields | null;
@@ -54,24 +54,35 @@ export class RecordChanges {
    *
    * The version step locks the patient, so edits of one record run one after another, and
    * `work` can check a rule that spans several rows without a second request slipping in.
+   *
+   * `version` is the one the caller read. Pass `null` for a change that adds to the record
+   * and overwrites nothing that somebody else may have saved: it still takes the lock and
+   * moves the version, and it never answers `outdated-version`.
    */
   async apply(
     ctx: TenantContext,
     patientId: string,
-    version: number,
-    edit: { permission: Permission; group: PatientFieldGroup },
+    version: number | null,
+    edit: {
+      permission: Permission;
+      group: PatientFieldGroup;
+      /** For a correction that an inactive record must still take. */
+      whenInactive?: 'allowed';
+    },
     work: (tx: Db, patient: Patient) => Promise<RecordChange | null>,
   ): Promise<void> {
     const run = this.db.transaction(ctx, async (tx) => {
       const grant = await this.access.require(ctx, tx, patientId, edit.permission);
       // Somebody else may have saved since the caller read the record. Then no row matches.
       const { count } = await tx.patient.updateMany({
-        where: { id: patientId, version },
+        where: { id: patientId, ...(version !== null && { version }) },
         data: { version: { increment: 1 } },
       });
       if (count === 0) throw conflict('outdated-version');
       const patient = await tx.patient.findUniqueOrThrow({ where: { id: patientId } });
-      if (patient.status !== 'active') throw unprocessable('patient-inactive');
+      if (patient.status !== 'active' && edit.whenInactive !== 'allowed') {
+        throw unprocessable('patient-inactive');
+      }
 
       const change = await work(tx, patient);
       if (!change) throw new Unchanged();

@@ -40,5 +40,7 @@ ALTER TABLE "allergies" ADD CONSTRAINT "allergies_clinic_group_id_patient_id_fke
 ALTER TABLE "allergies" ADD CONSTRAINT "allergies_void_has_reason"
   CHECK (("status" = 'active') = ("voided_at" IS NULL) AND ("status" = 'active') = ("void_reason" IS NULL));
 
--- Allergies are voided and never deleted.
-REVOKE DELETE ON "allergies" FROM "wardline_app";
+-- Allergies are voided, and never deleted or rewritten. The application may change only the
+-- columns that voiding sets, so what was typed stays as it was typed.
+REVOKE UPDATE, DELETE ON "allergies" FROM "wardline_app";
+GRANT UPDATE ("status", "voided_by", "voided_at", "void_reason") ON "allergies" TO "wardline_app";
