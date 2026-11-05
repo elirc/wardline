@@ -113,6 +113,12 @@ erDiagram
   Notifications. A reminder ends as `sent`, `cancelled` (the appointment no longer stands),
   `skipped` (too late, no consent or no address) or `failed` (three attempts). A moved
   appointment is a new row and gets reminders of its own.
+- `waitlist_entries`: `clinic_id`, `type_id`, an optional `provider_id`, `earliest` and `latest`
+  as dates at the clinic. A patient waits once for a type at a clinic. An entry leaves the list
+  by getting a `deleted_at`, when it is removed or when its offer is accepted.
+- `waitlist_offers`: the slot, `expires_at`, `status`, and the `appointment_id` that accepting
+  it made. A slot has one open offer at a time, and so has an entry.
+- `reminders`: `channel`, `send_at`, `status`. Unique per appointment, channel and lead time.
 
 ```mermaid
 stateDiagram-v2
