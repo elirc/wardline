@@ -14,11 +14,11 @@ describe('offers to the waiting list', () => {
   let t: TestApp;
   let w: WaitlistWorld;
   const accept = (ctx: TenantContext, offerId: string) =>
-    w.as(ctx).post(`${OFFERS}/${offerId}/accept`);
+    w.by(ctx).post(`${OFFERS}/${offerId}/accept`);
   const decline = (ctx: TenantContext, offerId: string) =>
-    w.as(ctx).post(`${OFFERS}/${offerId}/decline`);
+    w.by(ctx).post(`${OFFERS}/${offerId}/decline`);
   const listed = async (ctx = w.as.front_desk) => {
-    const { body } = await w.as(ctx).get(`${WAITLIST}?clinicId=${w.north.id}`).expect(200);
+    const { body } = await w.by(ctx).get(`${WAITLIST}?clinicId=${w.north.id}`).expect(200);
     return body.items as { id: string; offer: { id: string; status: string } | null }[];
   };
   const events = (type: string) =>
@@ -116,7 +116,7 @@ describe('offers to the waiting list', () => {
       const of = { patient: other, clinic: w.north, provider: w.provider, type: w.type };
       const soon = await t.make.appointment(of, { startsAt: new Date(Date.now() + 90 * 60_000) });
       await w
-        .as(w.as.front_desk)
+        .by(w.as.front_desk)
         .post(`${APPOINTMENTS}/${soon.id}/cancel`)
         .send({ version: 1, reason: 'Cannot come' })
         .expect(200);
@@ -129,7 +129,7 @@ describe('offers to the waiting list', () => {
       const of = { patient: w.omar, clinic: w.north, provider: w.provider, type: w.type };
       const { id } = await t.make.appointment(of, { startsAt: new Date(w.at('10:00')) });
       await w
-        .as(w.as.front_desk)
+        .by(w.as.front_desk)
         .post(`${APPOINTMENTS}/${id}/reschedule`)
         .send({ version: 1, providerId: w.provider.id, startsAt: w.at('15:00') })
         .expect(201);
@@ -171,7 +171,7 @@ describe('offers to the waiting list', () => {
       expect(audit).toMatchObject({ outcome: 'allowed', patientId: w.patient.id });
 
       // The appointment is like any other: it shows on the day and can be cancelled.
-      await w.as(w.as.patient).get(`${APPOINTMENTS}/${appointmentId}`).expect(200);
+      await w.by(w.as.patient).get(`${APPOINTMENTS}/${appointmentId}`).expect(200);
       const again = await accept(w.as.patient, offer.id);
       expect([again.status, again.body.code]).toEqual([409, 'offer-not-open']);
       const late = await decline(w.as.patient, offer.id);
@@ -205,7 +205,7 @@ describe('offers to the waiting list', () => {
       const offer = await w.openOffer(nora);
       const booking = w.booking('10:00', { patientId: w.omar.id });
       await w
-        .as(w.as.front_desk)
+        .by(w.as.front_desk)
         .post(APPOINTMENTS)
         .set('Idempotency-Key', randomUUID())
         .send(booking)
@@ -303,7 +303,7 @@ describe('offers to the waiting list', () => {
       await w.cancelAt('10:00');
       const first = await w.openOffer(nora);
 
-      await w.as(w.as.patient).delete(`${WAITLIST}/${nora}`).expect(204);
+      await w.by(w.as.patient).delete(`${WAITLIST}/${nora}`).expect(204);
       const [withdrawn, next] = await w.offers();
       expect(withdrawn).toMatchObject({ id: first.id, status: 'withdrawn' });
       expect(next).toMatchObject({ entryId: omar, status: 'offered' });

@@ -6,7 +6,7 @@ import { WAITLIST, waitlistWorld, type WaitlistWorld } from './waitlist-world';
 describe('the waiting list', () => {
   let t: TestApp;
   let w: WaitlistWorld;
-  const list = (ctx = w.as.front_desk) => w.as(ctx).get(`${WAITLIST}?clinicId=${w.north.id}`);
+  const list = (ctx = w.as.front_desk) => w.by(ctx).get(`${WAITLIST}?clinicId=${w.north.id}`);
   const audits = (where: object) =>
     t.prisma.auditEvent.findMany({ where: { action: 'waitlist:manage', ...where } });
 
@@ -20,7 +20,7 @@ describe('the waiting list', () => {
   });
 
   it('takes a patient on, and lists whoever has waited longest first', async () => {
-    const first = await w.as(w.as.nurse).post(WAITLIST).send(w.entry());
+    const first = await w.by(w.as.nurse).post(WAITLIST).send(w.entry());
     expect(first.status).toBe(201);
     expect(first.body).toEqual({
       id: expect.any(String),
@@ -35,7 +35,7 @@ describe('the waiting list', () => {
     });
     // Omar asks for himself, and for Dr Abara.
     const own = w.entry({ patientId: w.omar.id, providerId: w.provider.id });
-    const second = await w.as(w.asOmar).post(WAITLIST).send(own).expect(201);
+    const second = await w.by(w.asOmar).post(WAITLIST).send(own).expect(201);
     expect(second.body.providerId).toBe(w.provider.id);
 
     const { body } = await list().expect(200);
@@ -62,7 +62,7 @@ describe('the waiting list', () => {
 
   it('takes a patient once for a type at a clinic, and again after they left the list', async () => {
     const id = await w.join(w.patient);
-    const again = await w.as(w.as.front_desk).post(WAITLIST).send(w.entry());
+    const again = await w.by(w.as.front_desk).post(WAITLIST).send(w.entry());
     expect(again.status).toBe(409);
     expect(again.body.code).toBe('already-waiting');
 
@@ -70,29 +70,29 @@ describe('the waiting list', () => {
     const other = await t.make.appointmentType(w.group, { minutes: 40 });
     await w.join(w.patient, { typeId: other.id });
 
-    await w.as(w.as.patient).delete(`${WAITLIST}/${id}`).expect(204);
-    await w.as(w.as.patient).delete(`${WAITLIST}/${id}`).expect(204);
+    await w.by(w.as.patient).delete(`${WAITLIST}/${id}`).expect(204);
+    await w.by(w.as.patient).delete(`${WAITLIST}/${id}`).expect(204);
     expect((await list().expect(200)).body.items).toHaveLength(1);
-    await w.as(w.as.front_desk).post(WAITLIST).send(w.entry()).expect(201);
+    await w.by(w.as.front_desk).post(WAITLIST).send(w.entry()).expect(201);
     expect(await t.prisma.waitlistEntry.count()).toBe(3);
   });
 
   it('refuses dates that are over or the wrong way round', async () => {
     const today = localDateAt(new Date(), CHICAGO);
     const past = { earliest: addDays(today, -7), latest: addDays(today, -1) };
-    const over = await w.as(w.as.front_desk).post(WAITLIST).send(w.entry(past));
+    const over = await w.by(w.as.front_desk).post(WAITLIST).send(w.entry(past));
     expect(over.status).toBe(400);
     expect(over.body.fields).toEqual([expect.objectContaining({ path: 'latest' })]);
 
     const crossed = { earliest: addDays(today, 9), latest: addDays(today, 8) };
-    await w.as(w.as.front_desk).post(WAITLIST).send(w.entry(crossed)).expect(400);
+    await w.by(w.as.front_desk).post(WAITLIST).send(w.entry(crossed)).expect(400);
     // A wait that ends today still has today.
     const ends = { earliest: addDays(today, -7), latest: today };
-    await w.as(w.as.front_desk).post(WAITLIST).send(w.entry(ends)).expect(201);
+    await w.by(w.as.front_desk).post(WAITLIST).send(w.entry(ends)).expect(201);
   });
 
   it('refuses what could never become a booking', async () => {
-    const post = (body: object, ctx = w.as.front_desk) => w.as(ctx).post(WAITLIST).send(body);
+    const post = (body: object, ctx = w.as.front_desk) => w.by(ctx).post(WAITLIST).send(body);
     const unknown = '0197a5b0-0000-7000-8000-00000000000a';
     const noType = await post(w.entry({ typeId: unknown }));
     expect([noType.status, noType.body.code]).toEqual([404, 'appointment-type-not-found']);
@@ -122,16 +122,16 @@ describe('the waiting list', () => {
     const id = await w.join(w.patient);
     const southDesk = await w.southDesk();
     await w
-      .as(southDesk)
+      .by(southDesk)
       .post(WAITLIST)
       .send(w.entry({ patientId: w.omar.id }))
       .expect(403);
     await list(southDesk).expect(403);
-    await w.as(southDesk).delete(`${WAITLIST}/${id}`).expect(403);
-    await w.as(w.asOmar).delete(`${WAITLIST}/${id}`).expect(403);
-    await w.as(w.asOmar).post(WAITLIST).send(w.entry()).expect(403);
+    await w.by(southDesk).delete(`${WAITLIST}/${id}`).expect(403);
+    await w.by(w.asOmar).delete(`${WAITLIST}/${id}`).expect(403);
+    await w.by(w.asOmar).post(WAITLIST).send(w.entry()).expect(403);
     await w
-      .as(w.as.front_desk)
+      .by(w.as.front_desk)
       .delete(`${WAITLIST}/${'0197a5b0-0000-7000-8000-00000000000a'}`)
       .expect(404);
 

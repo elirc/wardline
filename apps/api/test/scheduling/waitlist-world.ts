@@ -50,7 +50,7 @@ export async function waitlistWorld(t: TestApp, hours: { capacity?: number } = {
     omar,
     asOmar: asThePatient(omar),
     caller: () => caller,
-    as,
+    by: as,
     entry,
     join,
     cancelAt,
