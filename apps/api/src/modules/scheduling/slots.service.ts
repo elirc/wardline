@@ -43,7 +43,7 @@ export class SlotsService {
     }
 
     const range = { clinicId, providerId, from, to, minutes: type.minutes };
-    const found = await this.gather(db, ctx.clinicGroupId, zone, range, now);
+    const found = await this.gather(ctx, db, zone, range, now);
     return { timeZone: zone, items: openSlots(found) };
   }
 
@@ -59,10 +59,10 @@ export class SlotsService {
     now = new Date(),
   ): Promise<(Slot & { capacity: number }) | null> {
     const { clinicId, providerId, minutes } = wanted;
-    const zone = await zoneOf(db, clinicId);
+    const zone = await this.directory.zoneOf(ctx, db, clinicId);
     const date = localDateAt(wanted.startsAt, zone);
     const range = { clinicId, providerId, from: date, to: date, minutes };
-    const found = await this.gather(db, ctx.clinicGroupId, zone, range, now);
+    const found = await this.gather(ctx, db, zone, range, now);
     const startsAt = wanted.startsAt.toISOString();
     const at = (slots: Slot[]) => slots.find((slot) => slot.startsAt === startsAt);
     const slot = at(openSlots(found));
@@ -73,8 +73,8 @@ export class SlotsService {
 
   /** Reads everything that decides which slots are open at a clinic on some days. */
   private async gather(
+    ctx: TenantContext,
     db: Db,
-    clinicGroupId: string,
     zone: string,
     range: {
       clinicId: string;
@@ -134,7 +134,7 @@ export class SlotsService {
       select: { providerId: true, startsAt: true, endsAt: true },
     });
     // Appointments at any clinic count: a provider is one person.
-    const booked = await placesTaken(db, clinicGroupId, providerIds, {
+    const booked = await placesTaken(db, ctx.clinicGroupId, providerIds, {
       startsAt: span.start,
       endsAt: span.end,
     });

@@ -6,7 +6,7 @@ import { systemContext, type TenantContext } from '../../platform/context';
 import { Database } from '../../platform/database';
 import { EventConsumer, OnEvent, Outbox, Scheduled } from '../../platform/events';
 import { toDbDate } from './columns';
-import { bookableAt } from './directory';
+import { bookableAt, Directory } from './directory';
 import { lockProvider } from './scheduling.sql';
 import { SlotsService } from './slots.service';
 
@@ -39,6 +39,7 @@ export class WaitlistOffers {
     private readonly db: Database,
     private readonly slots: SlotsService,
     private readonly outbox: Outbox,
+    private readonly directory: Directory,
   ) {}
 
   @OnEvent('appointment.cancelled')
@@ -71,10 +72,7 @@ export class WaitlistOffers {
       select: { id: true },
     });
     if (held) return null;
-    const clinic = await tx.clinic.findFirst({
-      where: { id: clinicId, clinicGroupId },
-      select: { timeZone: true },
-    });
+    const [clinic] = await this.directory.zonesOf(ctx, tx, [clinicId]);
     if (!clinic) return null;
     const date = toDbDate(localDateAt(startsAt, clinic.timeZone));
 

@@ -19,7 +19,7 @@ import { conflict, forbidden, notFound, ProblemError, unprocessable } from '../.
 import { grantOf, reaches } from './access';
 import { APPOINTMENT_PARTS, toAppointment, toEvent } from './appointment-views';
 import { fromDbDate, toDbDate } from './columns';
-import { bookableAt, PATIENT_LABEL, zoneOf } from './directory';
+import { bookableAt, Directory, PATIENT_LABEL } from './directory';
 import { insertIfPlaceLeft } from './scheduling.sql';
 import { SlotsService } from './slots.service';
 import { WaitlistOffers } from './waitlist-offers';
@@ -69,6 +69,7 @@ export class WaitlistService {
     private readonly outbox: Outbox,
     private readonly slots: SlotsService,
     private readonly offers: WaitlistOffers,
+    private readonly directory: Directory,
   ) {}
 
   /** Puts a patient on a clinic's list. Staff do it for a patient, or patients for themselves. */
@@ -78,7 +79,7 @@ export class WaitlistService {
     return this.db.transaction(ctx, async (tx) => {
       const grant = await this.access.require(ctx, tx, patientId, MANAGE);
       await this.requireClinic(ctx, tx, clinicId, grant);
-      const timeZone = await zoneOf(tx, clinicId);
+      const timeZone = await this.directory.zoneOf(ctx, tx, clinicId);
       if (input.latest < localDateAt(now, timeZone)) {
         const fields = [{ path: 'latest', message: 'Must not be in the past at the clinic' }];
         throw new ProblemError(400, 'invalid-request', undefined, fields);
@@ -156,7 +157,7 @@ export class WaitlistService {
       });
       throw forbidden();
     }
-    const timeZone = await zoneOf(db, clinicId);
+    const timeZone = await this.directory.zoneOf(ctx, db, clinicId);
     const rows = await db.waitlistEntry.findMany({
       where: { clinicGroupId, clinicId, patientId: own, deletedAt: null },
       include: {
