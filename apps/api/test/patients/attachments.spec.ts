@@ -121,7 +121,7 @@ describe('attachments over HTTP', () => {
         .post(path())
         .attach('file', PNG, { filename: 'scan.pdf', contentType: 'application/pdf' })
         .expect(201);
-      expect(scan.body).toMatchObject({ fileName: 'scan.pdf', contentType: 'image/png' });
+      expect(scan.body).toMatchObject({ fileName: 'scan.pdf.png', contentType: 'image/png' });
 
       const page = await t
         .http()
@@ -182,6 +182,25 @@ describe('attachments over HTTP', () => {
       await nothingKept();
     });
 
+    it('keeps the file when the upload fails after its row was saved', async () => {
+      caller = w.staff('nurse');
+      const database = t.app.get(Database);
+      const transaction = database.transaction.bind(database);
+      // As when the connection breaks while the commit is being confirmed.
+      const lost = jest.spyOn(database, 'transaction').mockImplementationOnce(async (ctx, work) => {
+        await transaction(ctx, work);
+        throw new Error('the connection was lost');
+      });
+      try {
+        await upload().expect(500);
+      } finally {
+        lost.mockRestore();
+      }
+      const [row] = await t.prisma.attachment.findMany();
+      const { body } = await content(row?.id ?? '').expect(200);
+      expect(Buffer.from(body).equals(PDF)).toBe(true);
+    });
+
     it('refuses an inactive patient', async () => {
       await t.prisma.patient.update({ where: { id: w.lovelace.id }, data: { status: 'inactive' } });
       caller = w.staff('nurse');
@@ -228,10 +247,11 @@ describe('attachments over HTTP', () => {
         'x-content-type-options': 'nosniff',
         'cache-control': 'private, no-store',
       });
-      // The name ends in .html. The type is still the one found in the content.
+      // It was sent as a page. The type and the ending are those of what it contains.
+      expect(disguised.fileName).toBe('page.html.png');
       const image = await content(disguised.id).expect(200);
       expect(image.headers['content-type']).toBe('image/png');
-      expect(image.headers['content-disposition']).toMatch(/^attachment;/);
+      expect(image.headers['content-disposition']).toBe('attachment; filename="page.html.png"');
 
       expect(await audits('attachment:read')).toMatchObject([
         {

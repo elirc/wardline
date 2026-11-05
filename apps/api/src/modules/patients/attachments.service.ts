@@ -94,7 +94,7 @@ export class AttachmentsService {
   /**
    * Keeps one file. Its type is read from its content. The file is written first and the row
    * second, so a row always has its file, and the file is removed again if the row, its
-   * history or its audit entry cannot be written.
+   * history or its audit entry was not written.
    */
   async upload(
     ctx: TenantContext,
@@ -110,7 +110,7 @@ export class AttachmentsService {
     const contentType = contentTypeOf(file.buffer);
     if (!contentType) throw new ProblemError(415, 'unsupported-file-type');
 
-    const fileName = displayNameOf(file.originalname);
+    const fileName = displayNameOf(file.originalname, contentType);
     const sizeBytes = file.buffer.length;
     const sha256 = createHash('sha256').update(file.buffer).digest('hex');
     const uploadedBy = accountOf(ctx);
@@ -150,11 +150,31 @@ export class AttachmentsService {
         return attachmentOf(row);
       });
     } catch (error) {
-      await this.files.remove(storageKey).catch(() => {
-        // The upload failed either way. The log says which file nobody points to.
-        this.logger.error({ msg: 'a file without a row was left behind', storageKey });
-      });
+      await this.removeUnlessKept(ctx, storageKey);
       throw error;
+    }
+  }
+
+  /**
+   * After a failed upload. A transaction can throw although it committed, for instance when
+   * the connection breaks while the commit is being confirmed. The row is then there, and
+   * removing its file would leave the chart with an attachment that cannot be opened. So the
+   * file goes only when we can see that no row points to it. If we cannot tell, it stays: a
+   * file nobody points to is wasted space, and the log names it.
+   */
+  private async removeUnlessKept(ctx: TenantContext, storageKey: string): Promise<void> {
+    const { clinicGroupId } = ctx;
+    try {
+      const row = await this.db
+        .for(ctx)
+        .attachment.findFirst({ where: { clinicGroupId, storageKey }, select: { id: true } });
+      if (row) {
+        this.logger.warn({ msg: 'an upload failed after its row was saved', storageKey });
+        return;
+      }
+      await this.files.remove(storageKey);
+    } catch {
+      this.logger.error({ msg: 'a file may have been left without a row', storageKey });
     }
   }
 

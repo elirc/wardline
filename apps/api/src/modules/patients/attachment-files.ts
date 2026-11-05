@@ -20,13 +20,17 @@ export class AttachmentFiles {
     return `${clinicGroupId}/${randomUUID()}`;
   }
 
-  /** Writes a new file. If the write fails halfway, what was written is removed again. */
+  /**
+   * Writes a new file, and returns once the bytes are on the disk and not only handed to the
+   * system: the row is written next, and after a power cut it must not point to an empty
+   * file. If the write fails halfway, what was written is removed again.
+   */
   async put(key: string, bytes: Uint8Array): Promise<void> {
     const path = this.pathOf(key);
     await mkdir(dirname(path), { recursive: true });
     try {
       // `wx` refuses to write over a file that is already there.
-      await writeFile(path, bytes, { flag: 'wx' });
+      await writeFile(path, bytes, { flag: 'wx', flush: true });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') await rm(path, { force: true });
       throw error;

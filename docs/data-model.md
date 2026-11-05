@@ -163,7 +163,8 @@ erDiagram
 - `attachments`: file name, type, size, `sha256`, `storage_key`, `status`. The file is on a
   volume under `{clinic group}/{uuid}`, never under the name it was given, and downloads go
   through the API so that they are checked and audited. The type is what the content says: a
-  PDF, a PNG or a JPEG, of 10 MB at most. A voided row keeps its file, and says who voided it,
+  PDF, a PNG or a JPEG, of 10 MB at most. The stored name ends as that type does, whatever
+  the sender called the file. A voided row keeps its file, and says who voided it,
   when and why.
 - `allergies`: `substance`, `reaction` and `severity` as entered by staff. Nothing compares
   them with prescriptions. `status` is `active`, `void` or `entered_in_error`, and a row that
