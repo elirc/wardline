@@ -36,8 +36,10 @@ import {
   canAtClinic,
   grantFor,
   PATIENT_FIELD_GROUPS,
+  PATIENT_HISTORY_GROUPS,
   pickFieldGroups,
   type PatientFieldGroup,
+  type PatientHistoryGroup,
 } from '@wardline/permissions';
 import { AuditService } from '../../platform/audit';
 import { subjectOf, type TenantContext } from '../../platform/context';
@@ -51,6 +53,7 @@ import { findSamePeople, lockPersonIdentity, searchPatients } from './patients.s
 import { accountOf, changesBetween, RecordChanges, type Fields } from './record-changes';
 
 const GROUPS = Object.keys(PATIENT_FIELD_GROUPS) as PatientFieldGroup[];
+const HISTORY_GROUPS = Object.keys(PATIENT_HISTORY_GROUPS) as PatientHistoryGroup[];
 /** What a referral summary holds, in the order `withheld` names them. */
 const SUMMARY_GROUPS = [
   'identity',
@@ -520,7 +523,7 @@ export class PatientsService {
     return toPage(rows, limit, (row) => [row.name, row.id]);
   }
 
-  /** Past changes, newest first, without the field groups the caller may not read. */
+  /** Past changes, newest first, without the groups the caller may not read. */
   async history(
     ctx: TenantContext,
     patientId: string,
@@ -528,7 +531,7 @@ export class PatientsService {
   ): Promise<PatientHistoryResponse> {
     const db = this.db.for(ctx);
     const grant = await this.access.require(ctx, db, patientId, 'patient.history:read');
-    const visible = GROUPS.filter((group) => grant.allows(PATIENT_FIELD_GROUPS[group]));
+    const visible = HISTORY_GROUPS.filter((group) => grant.allows(PATIENT_HISTORY_GROUPS[group]));
     const [before] = cursor ? decodeCursor(cursor, 1) : [];
     if (before !== undefined && !uuid.safeParse(before).success) {
       throw new ProblemError(400, 'invalid-cursor');
@@ -559,10 +562,10 @@ export class PatientsService {
     });
     return {
       nextCursor,
-      withheld: GROUPS.filter((group) => !visible.includes(group)),
+      withheld: HISTORY_GROUPS.filter((group) => !visible.includes(group)),
       items: items.map((row) => ({
         id: row.id,
-        fieldGroup: row.fieldGroup as PatientFieldGroup,
+        fieldGroup: row.fieldGroup as PatientHistoryGroup,
         entityType: row.entityType as PatientRecordEntity,
         entityId: row.entityId,
         ...(kindOf.has(row.entityId) && { contactKind: kindOf.get(row.entityId) }),

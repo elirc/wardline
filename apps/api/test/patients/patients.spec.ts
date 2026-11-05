@@ -523,7 +523,7 @@ describe('the patient register over HTTP', () => {
       const { body } = await history().expect(200);
       expect(body).toEqual({
         nextCursor: null,
-        withheld: ['allergies'],
+        withheld: ['allergies', 'attachments'],
         items: [
           {
             id: expect.any(String),
@@ -563,7 +563,7 @@ describe('the patient register over HTTP', () => {
       await edit();
       caller = w.staff('billing');
       const first = await history('?limit=1').expect(200);
-      expect(first.body.withheld).toEqual(['demographics', 'allergies']);
+      expect(first.body.withheld).toEqual(['demographics', 'allergies', 'attachments']);
       expect(first.body.items).toMatchObject([{ after: { givenName: 'Augusta' } }]);
       const second = await history(`?limit=1&cursor=${first.body.nextCursor}`).expect(200);
       expect(second.body).toMatchObject({
