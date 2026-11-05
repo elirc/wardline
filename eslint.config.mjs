@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import js from '@eslint/js';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
@@ -32,15 +33,29 @@ export default tseslint.config(
     },
   },
   {
+    // Needs no types, so it also covers the unit tests beside the code.
     files: ['apps/api/src/**/*.ts'],
-    // Unit tests beside the code belong to tsconfig.tests.json, which the service does not find.
+    rules: { 'wardline/module-boundaries': 'error' },
+  },
+  {
+    files: ['apps/api/src/**/*.ts'],
     ignores: ['**/*.spec.ts'],
     languageOptions: { parserOptions: { projectService: true } },
-    rules: {
-      'wardline/module-boundaries': 'error',
-      // A forgotten await on an audit write would let the request succeed without it.
-      '@typescript-eslint/no-floating-promises': 'error',
+    // A forgotten await on an audit write would let the request succeed without it.
+    rules: { '@typescript-eslint/no-floating-promises': 'error' },
+  },
+  {
+    // apps/api/tsconfig.json leaves the unit tests beside the code out, so the project service
+    // does not find them. They are part of tsconfig.tests.json, which is named here instead.
+    files: ['apps/api/src/**/*.spec.ts'],
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: './tsconfig.tests.json',
+        tsconfigRootDir: fileURLToPath(new URL('.', import.meta.url)),
+      },
     },
+    rules: { '@typescript-eslint/no-floating-promises': 'error' },
   },
   {
     files: ['apps/api/src/**/*.ts'],
