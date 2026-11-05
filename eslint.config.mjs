@@ -33,6 +33,8 @@ export default tseslint.config(
   },
   {
     files: ['apps/api/src/**/*.ts'],
+    // Unit tests beside the code belong to tsconfig.tests.json, which the service does not find.
+    ignores: ['**/*.spec.ts'],
     languageOptions: { parserOptions: { projectService: true } },
     rules: {
       'wardline/module-boundaries': 'error',

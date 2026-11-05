@@ -89,6 +89,9 @@ their names in `withheld`.
 - `visit:read` covers the date, clinic, provider, status and service codes. Note text always
   needs `visit-note:read`.
 - A signed note cannot change. Its author adds a new note that amends it.
+- `attachment:void` is `own`: only the person who uploaded a file may void it, and only while
+  they can still reach the patient. Every attachment route checks the patient, the one that
+  sends the file too. Attachments appear in the patient's history for `attachment:read`.
 
 ## Orders and results
 
