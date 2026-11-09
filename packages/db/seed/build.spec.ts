@@ -168,6 +168,18 @@ describe('the small seed', () => {
     }
   });
 
+  it('gives each group with clinics the same price list, in whole cents', () => {
+    expect(all.map((rows) => rows.serviceCode.length)).toEqual([10, 10, 0]);
+    for (const { code, unitPriceCents } of every('serviceCode')) {
+      // What a visit may send as a service code (packages/contracts).
+      expect(code).toMatch(/^[A-Z0-9][A-Z0-9.-]{0,19}$/);
+      expect(Number.isInteger(unitPriceCents) && unitPriceCents > 0).toBe(true);
+    }
+    expect(all[0]?.serviceCode.map(({ code }) => code)).toEqual(
+      all[1]?.serviceCode.map(({ code }) => code),
+    );
+  });
+
   it('keeps every row inside its own group', () => {
     for (const rows of all) {
       const groupId = rows.clinicGroup[0]?.id;
@@ -182,6 +194,7 @@ describe('the small seed', () => {
         rows.payer,
         rows.insurancePolicy,
         rows.patientRecordVersion,
+        rows.serviceCode,
       ].flat();
 
       expect(owned.every((row) => row.clinicGroupId === groupId)).toBe(true);
@@ -198,6 +211,7 @@ describe('the small seed', () => {
       ...every('payer'),
       ...every('insurancePolicy'),
       ...every('patientRecordVersion'),
+      ...every('serviceCode'),
     ].map((row) => row.id);
     const numbers = every('patient').map((patient) => patient.recordNumber);
     const emails = every('account').map((account) => account.email);

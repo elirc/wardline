@@ -2,7 +2,7 @@ import type { Prisma } from '../src';
 import { personName, phoneNumber, streetAddress } from './names';
 import { stableId } from './ids';
 import { createRandom, type Random } from './random';
-import type { GroupShape } from './shape';
+import { PRICE_LIST, type GroupShape } from './shape';
 
 /** Rows per table. The keys are in an order that satisfies the foreign keys. */
 export interface Rows {
@@ -17,6 +17,7 @@ export interface Rows {
   patientContact: Prisma.PatientContactCreateManyInput[];
   insurancePolicy: Prisma.InsurancePolicyCreateManyInput[];
   patientRecordVersion: Prisma.PatientRecordVersionCreateManyInput[];
+  serviceCode: Prisma.ServiceCodeCreateManyInput[];
 }
 
 export const emptyRows = (): Rows => ({
@@ -31,6 +32,7 @@ export const emptyRows = (): Rows => ({
   patientContact: [],
   insurancePolicy: [],
   patientRecordVersion: [],
+  serviceCode: [],
 });
 
 const STAFF_SINCE = new Date('2026-01-01');
@@ -344,6 +346,20 @@ export function buildGroup(
       if (policies === 2 && !changedInsurer) {
         addPolicy('secondary', monthStart(cover.int(2024, 2026), cover.int(0, 8)), null);
       }
+    }
+  }
+
+  // Every group that sees patients bills from the same list. A group may change its prices
+  // afterwards, and the seed leaves a row that exists alone.
+  if (shape.clinics.length > 0) {
+    for (const { code, description, unitPriceCents } of PRICE_LIST) {
+      rows.serviceCode.push({
+        id: id('service-code', code),
+        clinicGroupId,
+        code,
+        description,
+        unitPriceCents,
+      });
     }
   }
 
