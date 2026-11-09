@@ -22,6 +22,7 @@ export interface EventPayloads {
   'appointment.cancelled': AppointmentEvent;
   'appointment.no-show': AppointmentEvent;
   'visit.completed': VisitCompleted;
+  'order.signed': OrderSigned;
 }
 
 /** Where and when an appointment is. Moments are ISO strings in UTC. */
@@ -56,6 +57,19 @@ export type VisitCompleted = {
   serviceCodes: ServiceCodeLine[];
   openedAt: string;
   completedAt: string;
+};
+
+/**
+ * A physician signed an order, which is now ready to go to the pharmacy or the lab. An event
+ * can arrive late or twice, and an order can be cancelled, so a consumer asks Orders what the
+ * order says and whether it still stands.
+ */
+export type OrderSigned = {
+  orderId: string;
+  visitId: string;
+  clinicId: string;
+  patientId: string;
+  kind: 'prescription' | 'lab';
 };
 
 export type EventType = keyof EventPayloads;
