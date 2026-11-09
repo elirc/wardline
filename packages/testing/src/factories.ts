@@ -9,6 +9,7 @@ import type {
   Payer,
   PrismaClient,
   Provider,
+  ServiceCode,
   StaffMember,
   StaffRole,
   Visit,
@@ -283,6 +284,23 @@ export function factories(prisma: PrismaClient) {
           kind: 'progress',
           body: 'Seen in a test.',
           signedAt: data.status === 'signed' ? new Date() : null,
+          ...data,
+        },
+      });
+    },
+
+    /** A service on the group's price list, at 100.00 unless the test says what it costs. */
+    async serviceCode(
+      group: Pick<ClinicGroup, 'id'>,
+      data: Partial<Pick<ServiceCode, 'code' | 'description' | 'unitPriceCents'>> = {},
+    ) {
+      const n = next();
+      return prisma.serviceCode.create({
+        data: {
+          clinicGroupId: group.id,
+          code: `SVC-${n}`,
+          description: `Service ${n}`,
+          unitPriceCents: 10_000,
           ...data,
         },
       });

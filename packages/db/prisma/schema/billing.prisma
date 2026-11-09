@@ -1,0 +1,169 @@
+/// One service a clinic bills for, and what it costs today. Invented, like every code set
+/// here (D6). A charge copies the price, so a new price leaves old bills as they were.
+model ServiceCode {
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId  String   @map("clinic_group_id") @db.Uuid
+  /// In upper case, as a visit stores it. Unique in the clinic group.
+  code           String
+  description    String
+  unitPriceCents Int      @map("unit_price_cents")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  clinicGroup ClinicGroup @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
+  charges     Charge[]
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, code])
+  @@map("service_codes")
+}
+
+enum ChargeStatus {
+  /// The visit named a code that is not on the price list. Billing gives it a price or voids it.
+  unpriced
+  billable
+  /// What "deleted" means for a charge. The row stays, with who and why.
+  voided
+
+  @@map("charge_status")
+}
+
+/// One billable line of a visit, made when the visit is completed. See ADR 6.
+model Charge {
+  id                String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId     String       @map("clinic_group_id") @db.Uuid
+  visitId           String       @map("visit_id") @db.Uuid
+  /// Whom and where, copied from the event. Billing checks access without reading the visit.
+  patientId         String       @map("patient_id") @db.Uuid
+  clinicId          String       @map("clinic_id") @db.Uuid
+  /// Empty when the code was not on the price list.
+  serviceCodeId     String?      @map("service_code_id") @db.Uuid
+  /// As the visit named it.
+  code              String
+  quantity          Int
+  /// Copied from the price list on the day the charge was made, or set by billing since.
+  unitPriceCents    Int          @map("unit_price_cents")
+  /// Always quantity times unit price. The database checks it.
+  amountCents       Int          @map("amount_cents")
+  status            ChargeStatus
+  /// The `visit.completed` event that made the charge.
+  sourceEventId     String       @map("source_event_id") @db.Uuid
+  /// The three are set exactly when the status is voided. The database checks it.
+  voidedReason      String?      @map("voided_reason")
+  voidedAt          DateTime?    @map("voided_at") @db.Timestamptz(3)
+  /// Not a foreign key, see "who did it" in docs/data-model.md.
+  voidedByAccountId String?      @map("voided_by_account_id") @db.Uuid
+  version           Int          @default(1)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  visit       Visit        @relation(fields: [clinicGroupId, visitId], references: [clinicGroupId, id], onDelete: Restrict)
+  patient     Patient      @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic      Clinic       @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+  serviceCode ServiceCode? @relation(fields: [clinicGroupId, serviceCodeId], references: [clinicGroupId, id], onDelete: Restrict)
+  claimLines  ClaimLine[]
+
+  @@unique([clinicGroupId, id])
+  // Also finds the charges of a visit.
+  @@unique([clinicGroupId, visitId, code, sourceEventId])
+  @@map("charges")
+}
+
+enum ClaimStatus {
+  draft
+  submitted
+  accepted
+  rejected
+  paid
+  denied
+
+  @@map("claim_status")
+}
+
+/// The charges of one visit, sent to the insurer of the patient's primary policy. A corrected
+/// claim is a new row that names the one it replaces.
+model Claim {
+  id               String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId    String      @map("clinic_group_id") @db.Uuid
+  visitId          String      @map("visit_id") @db.Uuid
+  patientId        String      @map("patient_id") @db.Uuid
+  clinicId         String      @map("clinic_id") @db.Uuid
+  /// The day of the visit on the clinic's calendar, which decides the policy.
+  serviceDate      DateTime    @map("service_date") @db.Date
+  policyId         String      @map("policy_id") @db.Uuid
+  /// Whom the claim is sent to and for which member, copied from the policy when the claim
+  /// is made. A later change to the policy does not rewrite a claim that has gone out.
+  payerCode        String      @map("payer_code")
+  payerName        String      @map("payer_name")
+  memberNumber     String      @map("member_number")
+  groupNumber      String?     @map("group_number")
+  status           ClaimStatus @default(draft)
+  /// The sum of its lines.
+  billedCents      Int         @map("billed_cents")
+  /// Both come from the clearinghouse's answer.
+  paidCents        Int?        @map("paid_cents")
+  patientOwesCents Int?        @map("patient_owes_cents")
+  /// Set from the moment the claim leaves the draft.
+  submittedAt      DateTime?   @map("submitted_at") @db.Timestamptz(3)
+  /// The clearinghouse's own name for the claim.
+  partnerRef       String?     @map("partner_ref")
+  replacesClaimId  String?     @map("replaces_claim_id") @db.Uuid
+  version          Int         @default(1)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  visit      Visit           @relation(fields: [clinicGroupId, visitId], references: [clinicGroupId, id], onDelete: Restrict)
+  patient    Patient         @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic     Clinic          @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+  policy     InsurancePolicy @relation(fields: [clinicGroupId, policyId], references: [clinicGroupId, id], onDelete: Restrict)
+  replaces   Claim?          @relation("ClaimCorrection", fields: [clinicGroupId, replacesClaimId], references: [clinicGroupId, id], onDelete: Restrict)
+  replacedBy Claim?          @relation("ClaimCorrection")
+  lines      ClaimLine[]
+  events     ClaimEvent[]
+
+  @@unique([clinicGroupId, id])
+  // A claim is corrected once. The correction can be corrected in its turn.
+  @@unique([clinicGroupId, replacesClaimId])
+  // The worklist of a clinic. IDs are uuidv7, so each status comes in the order of creation.
+  @@index([clinicGroupId, clinicId, status, id])
+  @@index([clinicGroupId, visitId])
+  @@map("claims")
+}
+
+/// A charge as one claim carries it. The amounts are the charge's while the claim is a draft,
+/// and stay as they were sent from then on.
+model ClaimLine {
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId  String   @map("clinic_group_id") @db.Uuid
+  claimId        String   @map("claim_id") @db.Uuid
+  chargeId       String   @map("charge_id") @db.Uuid
+  code           String
+  quantity       Int
+  unitPriceCents Int      @map("unit_price_cents")
+  amountCents    Int      @map("amount_cents")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  claim  Claim  @relation(fields: [clinicGroupId, claimId], references: [clinicGroupId, id], onDelete: Restrict)
+  charge Charge @relation(fields: [clinicGroupId, chargeId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, claimId, chargeId])
+  @@index([clinicGroupId, chargeId])
+  @@map("claim_lines")
+}
+
+/// The history of a claim: one row for each status it reached. Rows are only added.
+model ClaimEvent {
+  // uuidv7, so the history reads in ID order.
+  id            String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String      @map("clinic_group_id") @db.Uuid
+  claimId       String      @map("claim_id") @db.Uuid
+  status        ClaimStatus
+  /// The account that did it. Empty when the system or the clearinghouse did.
+  byAccountId   String?     @map("by_account_id") @db.Uuid
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  claim Claim @relation(fields: [clinicGroupId, claimId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@index([clinicGroupId, claimId, id])
+  @@map("claim_events")
+}
