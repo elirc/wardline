@@ -269,7 +269,8 @@ A patient's balance is always summed from statements and payments, never stored.
 
 - `outbox_events`: `type`, `payload`, `occurred_at`, `published_at`.
 - `processed_events`: `(consumer, event_id)` as the key, so a repeated event does nothing.
-- `webhook_deliveries`: `(partner, delivery_id)` unique, raw body, `processed_at`.
+- `webhook_deliveries`: `(partner, delivery_id)` unique, the body exactly as signed, `attempts`,
+  `next_attempt_at`, `processed_at`, and `failed_at` once the worker has given up.
 - `partner_connections`: per group, base address and the name of the secret to use.
 - `feature_flags`: `key`, `enabled`, one row per clinic group and flag.
 - `idempotency_keys`: per account, with the stored response.
