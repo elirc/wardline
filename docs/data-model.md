@@ -185,11 +185,19 @@ erDiagram
   orders ||--o{ lab_results : returns
 ```
 
-- `orders`: `kind` (`prescription`, `lab`), `ordered_by`, `signed_by`, `status`, `partner_ref`.
+- `orders`: `kind` (`prescription`, `lab`), `status`, `version`, who ordered, signed and
+  cancelled it and when, `cancelled_reason`, and `partner_ref` once the pharmacy or the lab has
+  answered. `patient_id` and `clinic_id` are copied from the visit, which never changes them.
 - `prescription_items`: medication, directions, quantity and refills as free text.
+- `lab_order_items`: the test and a note, as free text. Both kinds of line keep their
+  `position` on the order.
+- Nothing reads a line. While an order is a draft its lines can be replaced, kind included.
+  From the signature on they stay as they are: a trigger refuses any change to the lines of
+  an order that is not a draft.
 - `lab_results`: `value_text`, `unit_text` and `reference_text` exactly as the lab sent them,
   plus `reported_at`, `released_at`, `released_by` and `superseded_by_id`. A corrected result
   is a new row.
+- Orders and results are never deleted. The application's role cannot remove them.
 
 ```mermaid
 stateDiagram-v2

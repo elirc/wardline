@@ -49,6 +49,7 @@ model Patient {
 
   appointments Appointment[]
   visits       Visit[]
+  orders       Order[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, recordNumber])
@@ -226,6 +227,8 @@ model Visit {
   clinic      Clinic      @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
   provider    Provider    @relation(fields: [clinicGroupId, providerId], references: [clinicGroupId, id], onDelete: Restrict)
   notes       VisitNote[]
+  /// Prescriptions and lab requests written during the visit. Orders owns the rows.
+  orders      Order[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, appointmentId])
