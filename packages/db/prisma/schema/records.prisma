@@ -50,6 +50,9 @@ model Patient {
   appointments Appointment[]
   visits       Visit[]
 
+  charges Charge[]
+  claims  Claim[]
+
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, recordNumber])
   @@unique([clinicGroupId, accountId])
@@ -184,6 +187,8 @@ model InsurancePolicy {
   patient Patient @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
   payer   Payer   @relation(fields: [clinicGroupId, payerId], references: [clinicGroupId, id], onDelete: Restrict)
 
+  claims Claim[]
+
   @@unique([clinicGroupId, id])
   @@index([clinicGroupId, patientId])
   @@map("insurance_policies")
@@ -226,6 +231,9 @@ model Visit {
   clinic      Clinic      @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
   provider    Provider    @relation(fields: [clinicGroupId, providerId], references: [clinicGroupId, id], onDelete: Restrict)
   notes       VisitNote[]
+
+  charges Charge[]
+  claims  Claim[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, appointmentId])
