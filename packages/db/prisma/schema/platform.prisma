@@ -32,3 +32,24 @@ model FeatureFlag {
   @@id([clinicGroupId, key])
   @@map("feature_flags")
 }
+
+/// A signed message from a partner, stored once and processed by the worker. See ADR 6.
+model WebhookDelivery {
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  partner    String
+  /// The partner's own ID for the message. A repeat carries the same one.
+  deliveryId String   @map("delivery_id")
+  /// Exactly as it was signed. It can hold patient data, so it never goes to a log.
+  body       String
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  processedAt   DateTime? @map("processed_at") @db.Timestamptz(3)
+  /// Set when the last allowed attempt failed. Clearing it lets the worker try again.
+  failedAt      DateTime? @map("failed_at") @db.Timestamptz(3)
+
+  @@unique([partner, deliveryId])
+  @@index([processedAt, nextAttemptAt])
+  @@map("webhook_deliveries")
+}
