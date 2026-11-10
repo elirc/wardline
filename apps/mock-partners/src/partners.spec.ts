@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { Outbox } from './messages';
 import { createPartnerServer } from './server';
-import { sign, webhook, WebhookSender, type Behaviour } from './webhooks';
+import { sign, webhook, WebhookSender, type Behaviour, type Webhook } from './webhooks';
 
 const steady: Behaviour = { maxDelayMs: 0, repeatRate: 0, failureRate: 0 };
 
@@ -42,10 +42,12 @@ describe('webhook sender', () => {
 describe('partner server', () => {
   let calls = 0;
   let luck = 1;
+  const scheduled: Webhook[] = [];
   const server = createPartnerServer({
     behaviour: { ...steady, failureRate: 0.5 },
     random: () => luck,
     outbox: new Outbox(),
+    sender: { schedule: (hook) => void scheduled.push(hook) },
     routes: {
       'POST /lab/orders': () => ({ status: 201, body: { reference: `LAB-${(calls += 1)}` } }),
     },
@@ -82,6 +84,14 @@ describe('partner server', () => {
     luck = 1;
     expect((await order(when)).status).toBe(201);
     expect(calls - before).toBe(1);
+  });
+
+  it('sends a webhook by hand, as the partner in the path', async () => {
+    const body = JSON.stringify({ status: 'completed' });
+    const sent = await fetch(`${base}/send/lab`, { method: 'POST', body });
+    expect(sent.status).toBe(202);
+    const { deliveryId } = (await sent.json()) as { deliveryId: string };
+    expect(scheduled).toEqual([{ deliveryId, partner: 'lab', body }]);
   });
 
   it('shows messages without running what is in them', async () => {
