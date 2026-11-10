@@ -30,6 +30,15 @@ export function describeError(error: unknown, depth = 0): Record<string, unknown
   };
 }
 
+/**
+ * Where an error came from, without what it said. For errors raised while handling a partner's
+ * message, whose text can quote that message.
+ */
+export function locateError(error: unknown): Record<string, unknown> {
+  const { type, code, stack } = describeError(error);
+  return { type, ...(code !== undefined && { code }), ...(stack !== undefined && { stack }) };
+}
+
 /** The table and the constraint, which say what went wrong without saying to whom. */
 function faultOf(error: Error, meta: unknown) {
   const { modelName, driverAdapterError } = (meta ?? {}) as {

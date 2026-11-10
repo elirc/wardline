@@ -14,6 +14,7 @@ import type { TenantContext } from '../src/platform/context';
 import { EventDelivery } from '../src/platform/event-delivery';
 import { EventRegistry } from '../src/platform/events';
 import { configureHttp } from '../src/platform/http';
+import { WebhookInbox } from '../src/platform/webhooks';
 
 interface Options extends Pick<ModuleMetadata, 'controllers' | 'providers'> {
   /** Replaces sign-in, for tests that are not about signing in. */
@@ -86,6 +87,8 @@ export async function startApp(options: Options = {}) {
       }
       return waiting.length;
     },
+    /** Hands stored webhooks to their processors now, as the worker would at that moment. */
+    flushWebhooks: (now?: Date) => app.get(WebhookInbox).processWaiting(now),
     stop: async () => {
       await app.close();
       await db.close();
