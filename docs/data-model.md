@@ -214,6 +214,10 @@ stateDiagram-v2
   completed --> [*]
 ```
 
+A draft is signed or cancelled through the API, by a physician. The other arrows are the
+partner's answers, and the cancellation of an acknowledged order, which has to reach the
+partner. They come with sending (WL-42).
+
 ## Billing
 
 ```mermaid
