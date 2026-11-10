@@ -13,4 +13,5 @@ Object.assign(process.env, {
   TRUSTED_PROXIES: '127.0.0.1,::1',
   PARTNERS_URL: 'http://127.0.0.1:9',
   PARTNER_WEBHOOK_SECRET: 'test-webhook-secret',
+  PARTNER_WEBHOOK_SECRET_PREVIOUS: 'test-webhook-secret-before',
 });

@@ -29,6 +29,8 @@ const schema = z.object({
   COOKIE_SECURE: z.stringbool().default(true),
   PARTNERS_URL: z.url(),
   PARTNER_WEBHOOK_SECRET: secret,
+  /** Still accepted on incoming webhooks while partners move to the new secret. */
+  PARTNER_WEBHOOK_SECRET_PREVIOUS: secret.optional(),
   FILES_DIR: z.string().min(1).default('./tmp/files'),
 });
 

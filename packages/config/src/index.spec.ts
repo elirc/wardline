@@ -20,6 +20,15 @@ describe('loadEnv', () => {
     expect(loadEnv({ ...valid, COOKIE_SECURE: 'false' }).COOKIE_SECURE).toBe(false);
   });
 
+  it('takes a previous webhook secret only when it is as long as a real one', () => {
+    const previous = 'the-secret-before-this';
+    expect(loadEnv(valid).PARTNER_WEBHOOK_SECRET_PREVIOUS).toBeUndefined();
+    expect(loadEnv({ ...valid, PARTNER_WEBHOOK_SECRET_PREVIOUS: previous })).toMatchObject({
+      PARTNER_WEBHOOK_SECRET_PREVIOUS: previous,
+    });
+    expect(() => loadEnv({ ...valid, PARTNER_WEBHOOK_SECRET_PREVIOUS: '' })).toThrow(/PREVIOUS/);
+  });
+
   it('names what is wrong without printing the value', () => {
     const load = () => loadEnv({ ...valid, PARTNER_WEBHOOK_SECRET: 'hunter2' });
     expect(load).toThrow(/PARTNER_WEBHOOK_SECRET/);
