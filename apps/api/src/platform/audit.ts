@@ -6,9 +6,11 @@ import { Database } from './database';
 
 /**
  * What was done. Usually the permission it needed. A change that is made under another
- * change's permission has a name of its own here, so that the log tells the two apart.
+ * change's permission has a name of its own here, so that the log tells the two apart. So
+ * has what the system does on nobody's permission, such as billing a completed visit.
  */
-export type AuditAction = Permission | 'appointment:confirm' | 'appointment:no-show';
+export type AuditAction =
+  Permission | 'appointment:confirm' | 'appointment:no-show' | 'charge:create' | 'claim:create';
 
 export interface AuditEntry {
   action: AuditAction;
