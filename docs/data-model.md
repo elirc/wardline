@@ -192,8 +192,10 @@ erDiagram
 - `lab_order_items`: the test and a note, as free text. Both kinds of line keep their
   `position` on the order.
 - Nothing reads a line. While an order is a draft its lines can be replaced, kind included.
-  From the signature on they stay as they are: a trigger refuses any change to the lines of
-  an order that is not a draft.
+  From the signature on they stay as they are: one trigger refuses any change to the lines of
+  an order that is not a draft, and another freezes the order's own kind, visit, patient,
+  clinic, author and signature, and never lets it return to draft. Its status still moves on,
+  and `cancelled_reason`, `partner_ref` and `version` stay free.
 - `lab_results`: `value_text`, `unit_text` and `reference_text` exactly as the lab sent them,
   plus `reported_at`, `released_at`, `released_by` and `superseded_by_id`. A corrected result
   is a new row.

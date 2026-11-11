@@ -63,6 +63,47 @@ describe('the order tables', () => {
     },
   );
 
+  it('do not let a line be moved out of a signed order into a draft', async () => {
+    const signed = await t.make.order(visit, author, { status: 'signed' });
+    const draft = await t.make.order(visit, author);
+    const [stay] = await t.prisma.prescriptionItem.findMany({ where: line(signed) });
+
+    // The row would belong to a draft, but the signed order would lose a line.
+    await expect(
+      t.prisma.prescriptionItem.update({
+        where: { id: stay.id },
+        data: { orderId: draft.id, position: 9 },
+      }),
+    ).rejects.toThrow();
+    expect(await t.prisma.prescriptionItem.findMany({ where: line(signed) })).toEqual([stay]);
+    expect(await t.prisma.prescriptionItem.count({ where: line(draft) })).toBe(1);
+  });
+
+  it('do not let a signed order return to draft or change what it is', async () => {
+    const order = await t.make.order(visit, author, { kind: 'prescription', status: 'signed' });
+    const change = (data: Prisma.OrderUncheckedUpdateInput) =>
+      t.prisma.order.update({ where: { id: order.id }, data });
+
+    // Two plain updates that would undo the signature, or make it a lab request with no lines.
+    await expect(
+      change({ status: 'draft', signedAt: null, signedByAccountId: null }),
+    ).rejects.toThrow();
+    await expect(change({ kind: 'lab' })).rejects.toThrow();
+    await expect(change({ orderedByAccountId: visit.patientId })).rejects.toThrow();
+    expect(await t.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
+      status: 'signed',
+      kind: 'prescription',
+      signedByAccountId: author.id,
+    });
+
+    // The status still moves on, and the cancellation, partner_ref and version are free.
+    await change({ status: 'sent', partnerRef: 'LAB-1', version: { increment: 1 } });
+    expect(await t.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
+      status: 'sent',
+      partnerRef: 'LAB-1',
+    });
+  });
+
   it('want a signature, a cancellation and a release named in full, and only when they happened', async () => {
     const order = await t.make.order(visit, author);
     const change = (data: Prisma.OrderUncheckedUpdateInput) =>

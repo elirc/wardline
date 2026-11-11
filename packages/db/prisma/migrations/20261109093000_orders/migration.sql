@@ -138,19 +138,30 @@ ALTER TABLE "orders"
 ALTER TABLE "lab_results"
   ADD CONSTRAINT "lab_results_released" CHECK (("released_at" IS NULL) = ("released_by_account_id" IS NULL));
 
--- The lines of an order can be rewritten while it is a draft, and never afterwards
--- (docs/data-model.md). The rule is here and not only in the service, so that no later code
--- path can forget it. The service holds the order's row lock when it changes a line, so the
--- status that is read here cannot change before the transaction ends.
+-- An order that has left the draft never changes its lines, its kind or who wrote it, and it
+-- never returns to draft (docs/data-model.md). The rules are here and not only in the service,
+-- so that no later code path, such as the partner answers of WL-42, can forget them (D154).
+
+-- The lines of an order can be rewritten only while it is a draft. An update that moved a line
+-- between orders would change a signed order from the row of a draft, so a line keeps its order
+-- and its group: no path moves one. Both the order a change leaves and the one it joins are
+-- the same row here, and both are checked.
 CREATE FUNCTION "order_items_only_in_drafts"() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 DECLARE
   line RECORD;
 BEGIN
+  IF TG_OP = 'UPDATE' AND (NEW."order_id" <> OLD."order_id" OR NEW."clinic_group_id" <> OLD."clinic_group_id") THEN
+    RAISE EXCEPTION 'A line cannot move to another order' USING ERRCODE = 'restrict_violation';
+  END IF;
   IF TG_OP = 'DELETE' THEN line := OLD; ELSE line := NEW; END IF;
+  -- FOR SHARE waits for a signature that is in flight and blocks one that would start now, so
+  -- the status read here is the one the line change is judged against, with no service lock to
+  -- rely on. The service takes the stronger lock first, so nothing changes for it.
   IF NOT EXISTS (
     SELECT 1 FROM "orders"
     WHERE "clinic_group_id" = line."clinic_group_id" AND "id" = line."order_id" AND "status" = 'draft'
+    FOR SHARE
   ) THEN
     RAISE EXCEPTION 'The lines of an order that is no longer a draft cannot be changed' USING ERRCODE = 'restrict_violation';
   END IF;
@@ -163,6 +174,29 @@ CREATE TRIGGER "prescription_items_only_in_drafts" BEFORE INSERT OR UPDATE OR DE
 
 CREATE TRIGGER "lab_order_items_only_in_drafts" BEFORE INSERT OR UPDATE OR DELETE ON "lab_order_items"
   FOR EACH ROW EXECUTE FUNCTION "order_items_only_in_drafts"();
+
+-- The order's own row, once it has left the draft. The status moves on and may become
+-- cancelled, but never draft again; the cancellation, partner_ref and version stay free.
+-- Everything that says what the order is and who put their name to it is fixed.
+CREATE FUNCTION "orders_keep_signed"() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD."status" <> 'draft' THEN
+    IF NEW."status" = 'draft' THEN
+      RAISE EXCEPTION 'An order that has left the draft cannot return to it' USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF ROW(NEW."kind", NEW."visit_id", NEW."patient_id", NEW."clinic_id", NEW."ordered_by_account_id", NEW."signed_by_account_id", NEW."signed_at")
+       IS DISTINCT FROM
+       ROW(OLD."kind", OLD."visit_id", OLD."patient_id", OLD."clinic_id", OLD."ordered_by_account_id", OLD."signed_by_account_id", OLD."signed_at") THEN
+      RAISE EXCEPTION 'What an order is and who signed it cannot change once it has left the draft' USING ERRCODE = 'restrict_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER "orders_keep_signed" BEFORE UPDATE ON "orders"
+  FOR EACH ROW EXECUTE FUNCTION "orders_keep_signed"();
 
 -- Clinical rows are never deleted. The application's role cannot remove an order or a result.
 -- It can remove the lines of a draft, which is how a draft is rewritten.
