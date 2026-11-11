@@ -22,6 +22,12 @@ export interface EventPayloads {
   'appointment.cancelled': AppointmentEvent;
   'appointment.no-show': AppointmentEvent;
   'visit.completed': VisitCompleted;
+  /**
+   * Billing staff submitted a claim, which now waits to be sent to the clearinghouse. The
+   * status is not here: whoever sends it reads the claim, and sends it only while it is
+   * `submitted` and has no reference from the partner yet.
+   */
+  'claim.ready': { claimId: string; visitId: string; clinicId: string; patientId: string };
 }
 
 /** Where and when an appointment is. Moments are ISO strings in UTC. */
