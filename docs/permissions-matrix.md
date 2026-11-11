@@ -101,6 +101,11 @@ their names in `withheld`.
 | `lab-result:release` | clinic | - | - | - | - | - | - | no |
 
 - Patients see a result only after a physician releases it.
+- An order is drafted, signed and cancelled at the clinic of its visit: `clinic` on those three
+  rows means that clinic, and the patient has to be within the person's reach as well.
+  `order:read` goes by the patient alone, so an order is read wherever the record is.
+- Whoever holds `order:draft` at the clinic may rewrite a draft there, also a colleague's.
+  A nurse cannot cancel a draft. A physician does.
 
 ## Scheduling
 
