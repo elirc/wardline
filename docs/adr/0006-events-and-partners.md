@@ -32,6 +32,11 @@ are refused after five minutes. The API stores the delivery under its unique ID,
 and leaves the work to the worker. Status changes follow the state machine, so a late
 "accepted" cannot undo "paid".
 
+A stored delivery has no clinic group until its processor has read it, so it cannot travel
+through the outbox. The worker reads `webhook_deliveries` directly, with the same promises:
+the processor runs in the transaction that marks the delivery as processed, and a failure is
+retried with growing delays, eight times.
+
 ## Consequences
 
 - Charges appear a moment after the visit closes. Screens have to say "processing".

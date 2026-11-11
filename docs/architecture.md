@@ -172,6 +172,70 @@ Webhooks are signed with HMAC-SHA256 over a timestamp, the delivery ID and the r
 API stores each delivery once, answers 202 and processes it in the worker. See
 [ADR 6](adr/0006-events-and-partners.md).
 
+### The webhook inbox
+
+`POST /api/v1/webhooks/:partner` is public, and the signature is what lets a partner in. The
+partner sends `x-timestamp` (seconds), `x-delivery-id` and `x-signature`, the HMAC-SHA256 of
+`timestamp.deliveryId.rawBody` in hex.
+
+| The request | Answer |
+| --- | --- |
+| Signature does not cover this time, this delivery ID and these exact bytes | 403 `webhook-signature-invalid` |
+| Signed, but the time is more than five minutes away from ours, either way | 403 `webhook-timestamp-out-of-range` |
+| Not sent as JSON, or not valid JSON | 415 or 400 |
+| Signed, for a partner that is not `pharmacy`, `lab` or `clearinghouse` | 404 |
+| Anything else, including a delivery we already have | 202, with an empty body |
+
+- The comparison takes the same time whether or not it matches. While a key is rotated,
+  `PARTNER_WEBHOOK_SECRET_PREVIOUS` is accepted as well.
+- `(partner, delivery_id)` is unique, so a repeat stores nothing, also when two copies arrive
+  at the same moment. The delivery ID is inside the signature, so a captured webhook cannot
+  come back as a new one.
+- The row keeps the body exactly as it was signed. Nothing is processed during the request.
+
+The worker looks for waiting deliveries every second and hands each to the processor of its
+partner. A domain registers one:
+
+```ts
+@WebhookProcessor('lab')
+export class LabResultWebhooks implements WebhookProcessor {
+  /** Which clinic group is this about? Null when nothing matches yet. */
+  async groupOf(message: PartnerMessage): Promise<string | null> { ... }
+
+  /** The work. `tx` is scoped to that group. */
+  async process(ctx: TenantContext, tx: Db, message: PartnerMessage): Promise<void> { ... }
+}
+```
+
+List the class as a provider of the domain's module, and that is all. Both names come from
+`apps/api/src/platform/webhooks.ts`. A `PartnerMessage` has our `id`, the `partner`, its
+`deliveryId`, `receivedAt` and the parsed `payload`, which is `unknown` until the processor has
+checked it against a schema.
+
+What the inbox promises, and what it leaves to the processor:
+
+- **Which group.** A partner does not know our clinic groups, so `groupOf` finds the group from
+  a reference that we gave the partner, such as `partner_ref`. It is the one place that reads
+  across groups. The answer to a request can overtake our own record of it, so `null` means
+  "try again later", not "drop it".
+- **Once.** `process` runs in a transaction that also marks the delivery as processed. Do all
+  database work through `tx`, and a repeat or a second worker changes nothing.
+- **Retries.** If `process` throws, its work is undone and the delivery is tried again after 1,
+  2, 4 seconds and so on, eight times in all. After that `failed_at` is set and the worker
+  leaves the row alone until someone clears it.
+- **Not order.** Deliveries are handed over oldest first, but partners send them late and out
+  of order. An older status must not overwrite a newer one. That is the domain's state machine.
+- **Audit.** `ctx` is a system actor named `webhook.<partner>`. Changes to patient data go
+  through `AuditService` with it, as everywhere else.
+- **Logs.** Bodies hold patient data. The inbox logs the partner, the two IDs and the attempt
+  number, and never the body. When a processor throws, the inbox logs the error's type and
+  stack without its message, because a message can quote the body. A processor follows the
+  same rule in its own log lines: `message.id` and our own row IDs, nothing from `payload`.
+- **No processor yet.** Deliveries for a partner without a processor are stored and wait.
+
+In development, `POST http://localhost:3181/send/lab` with any JSON body makes `mock-partners`
+send that body to the API as a signed webhook from the lab.
+
 ## API conventions
 
 - Paths start with `/api/v1`. Breaking changes go to a new version of that route.
