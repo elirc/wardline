@@ -314,3 +314,25 @@ export const patientHistoryResponse = page(patientRecordChange).extend({
 });
 export type PatientHistoryResponse = z.infer<typeof patientHistoryResponse>;
 export const patientHistoryQuery = pageQuery;
+
+// GET and PUT /patients/:id/restriction
+
+/**
+ * Whether the record is restricted, and the care team: the staff members who keep access to
+ * its clinical parts while it is. See docs/permissions-matrix.md.
+ */
+export const patientRestriction = z.object({
+  restricted: z.boolean(),
+  careTeam: z.array(id),
+  /** The patient's version, as in `patientRecord`. */
+  version: z.number().int(),
+});
+export type PatientRestriction = z.infer<typeof patientRestriction>;
+
+/** Replaces both. Staff members left out of `careTeam` leave the team. */
+export const setPatientRestrictionRequest = z.object({
+  version: z.number().int(),
+  restricted: z.boolean(),
+  careTeam: z.array(id).max(50),
+});
+export type SetPatientRestrictionRequest = z.infer<typeof setPatientRestrictionRequest>;

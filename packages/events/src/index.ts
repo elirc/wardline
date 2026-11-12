@@ -21,6 +21,8 @@ export interface EventPayloads {
   'appointment.rescheduled': AppointmentEvent & { previous: AppointmentPlace };
   'appointment.cancelled': AppointmentEvent;
   'appointment.no-show': AppointmentEvent;
+  /** `accountId` is the clinician who opened the grant. */
+  'break-glass.opened': { grantId: string; patientId: string; accountId: string };
 }
 
 /** Where and when an appointment is. Moments are ISO strings in UTC. */

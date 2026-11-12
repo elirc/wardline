@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, instant } from './common';
+import { id, instant, problem } from './common';
 
 /** What a patient can agree to. `group_sharing` opens the record to the whole clinic group. */
 export const consentKind = z.enum(['treatment', 'group_sharing', 'email', 'sms']);
@@ -60,3 +60,39 @@ export const recordConsentRequest = z.object({
   note: z.string().trim().min(1).max(500).optional(),
 });
 export type RecordConsentRequest = z.infer<typeof recordConsentRequest>;
+
+// POST /break-glass
+
+/** Why a clinician needs a record they cannot normally open. The explanation is in the text. */
+export const breakGlassReason = z.enum([
+  'emergency',
+  'covering_for_colleague',
+  'patient_request',
+  'other',
+]);
+export type BreakGlassReason = z.infer<typeof breakGlassReason>;
+
+export const openBreakGlassRequest = z.object({
+  patientId: id,
+  reasonCode: breakGlassReason,
+  reasonText: z.string().trim().min(20, 'Explain in at least 20 characters').max(1000),
+});
+export type OpenBreakGlassRequest = z.infer<typeof openBreakGlassRequest>;
+
+/** Read access to one patient for the clinician who asked, until `expiresAt`. */
+export const breakGlassGrant = z.object({
+  id,
+  patientId: id,
+  reasonCode: breakGlassReason,
+  grantedAt: instant,
+  expiresAt: instant,
+});
+export type BreakGlassGrant = z.infer<typeof breakGlassGrant>;
+
+/** 409: the clinician already has an open grant for this patient. It keeps its own end. */
+export const breakGlassAlreadyOpenProblem = problem.extend({
+  code: z.literal('break-glass-already-open'),
+  grantId: id,
+  expiresAt: instant,
+});
+export type BreakGlassAlreadyOpenProblem = z.infer<typeof breakGlassAlreadyOpenProblem>;
