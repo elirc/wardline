@@ -19,8 +19,9 @@ This page explains the shape and the rules, and does not list every column.
 | Concurrent edits | `version integer` on rows that people edit. An outdated version gets a 409 |
 | Names | Plural `snake_case` tables, `camelCase` in Prisma |
 
-Tables without `clinic_group_id`: `clinic_groups`, `processed_events` and
-`webhook_deliveries`. `outbox_events` has the column, but the relay reads every group's events.
+Tables without `clinic_group_id`: `clinic_groups` and `processed_events`. `outbox_events` has
+the column, but the relay reads every group's events. `webhook_deliveries` has it too, empty
+until the message has been matched to a group, and the inbox reads every group's rows.
 
 ## Deleting
 
@@ -253,7 +254,12 @@ A patient's balance is always summed from statements and payments, never stored.
 - `outbox_events`: `type`, `payload`, `occurred_at`, `published_at`.
 - `processed_events`: `(consumer, event_id)` as the key, so a repeated event does nothing.
 - `webhook_deliveries`: `(partner, delivery_id)` unique, the body exactly as signed, `attempts`,
-  `next_attempt_at`, `processed_at`, and `failed_at` once the worker has given up.
+  `next_attempt_at`, `processed_at` with an `outcome` (`processed` or `ignored`), and `failed_at`
+  once the worker has given up. `clinic_group_id` is empty until the processor has found the
+  group, and is written with `processed_at`. Only the inbox reads this table.
+  The body holds patient data, so it does not stay: the nightly clean-up empties it 30 days
+  after the delivery was processed, and 90 days after it arrived in any case. The row itself
+  stays, because the repeat check needs it.
 - `partner_connections`: per group, base address and the name of the secret to use.
 - `feature_flags`: `key`, `enabled`, one row per clinic group and flag.
 - `idempotency_keys`: per account, with the stored response.
