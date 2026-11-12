@@ -33,19 +33,34 @@ model FeatureFlag {
   @@map("feature_flags")
 }
 
+enum WebhookOutcome {
+  processed
+  /// The partner's processor said that the message is not for us.
+  ignored
+
+  @@map("webhook_outcome")
+}
+
 /// A signed message from a partner, stored once and processed by the worker. See ADR 6.
+///
+/// The one table that holds patient data without a clinic group from the start. Only the
+/// inbox reads it. A domain gets its message through its processor.
 model WebhookDelivery {
   id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   partner    String
   /// The partner's own ID for the message. A repeat carries the same one.
   deliveryId String   @map("delivery_id")
-  /// Exactly as it was signed. It can hold patient data, so it never goes to a log.
-  body       String
+  /// Exactly as it was signed. It can hold patient data, so it never goes to a log. Emptied
+  /// by the nightly clean-up, see docs/data-model.md.
+  body       String?
   receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
 
   attempts      Int       @default(0)
   nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
   processedAt   DateTime? @map("processed_at") @db.Timestamptz(3)
+  outcome       WebhookOutcome?
+  /// Known once the processor has found our own row. Empty for a message that was ignored.
+  clinicGroupId String?   @map("clinic_group_id") @db.Uuid
   /// Set when the last allowed attempt failed. Clearing it lets the worker try again.
   failedAt      DateTime? @map("failed_at") @db.Timestamptz(3)
 

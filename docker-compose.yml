@@ -17,7 +17,9 @@ x-app: &app
     STAFF_WEB_ORIGIN: http://localhost:5180
     PORTAL_WEB_ORIGIN: http://localhost:5181
     PARTNERS_URL: http://mock-partners:3181
-    PARTNER_WEBHOOK_SECRET: local-webhook-secret
+    PARTNER_WEBHOOK_SECRET_PHARMACY: local-pharmacy-secret
+    PARTNER_WEBHOOK_SECRET_LAB: local-lab-webhook-secret
+    PARTNER_WEBHOOK_SECRET_CLEARINGHOUSE: local-clearinghouse-secret
     WEBHOOK_URL: http://api:3180/api/v1/webhooks
     FILES_DIR: /data/files
 
@@ -101,7 +103,9 @@ services:
     <<: *app
     # Only what a partner would know. It has no access to our database.
     environment:
-      PARTNER_WEBHOOK_SECRET: local-webhook-secret
+      PARTNER_WEBHOOK_SECRET_PHARMACY: local-pharmacy-secret
+      PARTNER_WEBHOOK_SECRET_LAB: local-lab-webhook-secret
+      PARTNER_WEBHOOK_SECRET_CLEARINGHOUSE: local-clearinghouse-secret
       WEBHOOK_URL: http://api:3180/api/v1/webhooks
     command: node --enable-source-maps apps/mock-partners/dist/main.js
     ports: ['127.0.0.1:3181:3181']
