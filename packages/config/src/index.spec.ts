@@ -4,7 +4,9 @@ const valid = {
   DATABASE_URL: 'postgresql://app:app@127.0.0.1:5480/wardline',
   REDIS_URL: 'redis://127.0.0.1:6480',
   PARTNERS_URL: 'http://localhost:3181',
-  PARTNER_WEBHOOK_SECRET: 'local-webhook-secret',
+  PARTNER_WEBHOOK_SECRET_PHARMACY: 'local-pharmacy-secret',
+  PARTNER_WEBHOOK_SECRET_LAB: 'local-lab-webhook-secret',
+  PARTNER_WEBHOOK_SECRET_CLEARINGHOUSE: 'local-clearinghouse-secret',
 };
 
 describe('loadEnv', () => {
@@ -22,16 +24,18 @@ describe('loadEnv', () => {
 
   it('takes a previous webhook secret only when it is as long as a real one', () => {
     const previous = 'the-secret-before-this';
-    expect(loadEnv(valid).PARTNER_WEBHOOK_SECRET_PREVIOUS).toBeUndefined();
-    expect(loadEnv({ ...valid, PARTNER_WEBHOOK_SECRET_PREVIOUS: previous })).toMatchObject({
-      PARTNER_WEBHOOK_SECRET_PREVIOUS: previous,
+    expect(loadEnv(valid).PARTNER_WEBHOOK_SECRET_LAB_PREVIOUS).toBeUndefined();
+    expect(loadEnv({ ...valid, PARTNER_WEBHOOK_SECRET_LAB_PREVIOUS: previous })).toMatchObject({
+      PARTNER_WEBHOOK_SECRET_LAB_PREVIOUS: previous,
     });
-    expect(() => loadEnv({ ...valid, PARTNER_WEBHOOK_SECRET_PREVIOUS: '' })).toThrow(/PREVIOUS/);
+    expect(() => loadEnv({ ...valid, PARTNER_WEBHOOK_SECRET_LAB_PREVIOUS: '' })).toThrow(
+      /PREVIOUS/,
+    );
   });
 
   it('names what is wrong without printing the value', () => {
-    const load = () => loadEnv({ ...valid, PARTNER_WEBHOOK_SECRET: 'hunter2' });
-    expect(load).toThrow(/PARTNER_WEBHOOK_SECRET/);
+    const load = () => loadEnv({ ...valid, PARTNER_WEBHOOK_SECRET_LAB: 'hunter2' });
+    expect(load).toThrow(/PARTNER_WEBHOOK_SECRET_LAB/);
     expect(load).not.toThrow(/hunter2/);
   });
 });

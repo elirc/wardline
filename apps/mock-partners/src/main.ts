@@ -3,6 +3,7 @@ import { createPartnerServer } from './server';
 import { WebhookSender } from './webhooks';
 
 const rate = z.coerce.number().min(0).max(1);
+const secret = z.string().min(16);
 
 const env = z
   .object({
@@ -12,7 +13,9 @@ const env = z
     PARTNER_FAILURE_RATE: rate.default(0.05),
     /** Where the application receives webhooks. The partner's name is added to it. */
     WEBHOOK_URL: z.url(),
-    PARTNER_WEBHOOK_SECRET: z.string().min(16),
+    PARTNER_WEBHOOK_SECRET_PHARMACY: secret,
+    PARTNER_WEBHOOK_SECRET_LAB: secret,
+    PARTNER_WEBHOOK_SECRET_CLEARINGHOUSE: secret,
   })
   .parse(process.env);
 
@@ -23,7 +26,11 @@ const behaviour = {
 };
 const sender = new WebhookSender({
   url: env.WEBHOOK_URL.replace(/\/$/, ''),
-  secret: env.PARTNER_WEBHOOK_SECRET,
+  secrets: {
+    pharmacy: env.PARTNER_WEBHOOK_SECRET_PHARMACY,
+    lab: env.PARTNER_WEBHOOK_SECRET_LAB,
+    clearinghouse: env.PARTNER_WEBHOOK_SECRET_CLEARINGHOUSE,
+  },
   behaviour,
 });
 const server = createPartnerServer({ behaviour, sender });

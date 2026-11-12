@@ -16,8 +16,12 @@ export class WebhooksController {
     @Param('partner') partner: string,
     @Req() request: RawBodyRequest<Request>,
   ): Promise<void> {
-    // Only a parsed JSON body comes with the bytes that were signed.
-    if (!request.is('application/json')) throw new ProblemError(415, 'webhook-not-json');
+    // Only a parsed JSON body comes with the bytes that were signed. The request's parser
+    // would also read UTF-16 and the like, which the worker could not read back.
+    const charset = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(request.get('content-type') ?? '')?.[1];
+    if (!request.is('application/json') || (charset && charset.toLowerCase() !== 'utf-8')) {
+      throw new ProblemError(415, 'webhook-not-utf8-json');
+    }
     await this.inbox.receive(
       partner,
       {

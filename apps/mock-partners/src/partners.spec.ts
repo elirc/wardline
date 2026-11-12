@@ -7,6 +7,7 @@ const steady: Behaviour = { maxDelayMs: 0, repeatRate: 0, failureRate: 0 };
 
 describe('webhook sender', () => {
   const hook = webhook('lab', { status: 'completed' });
+  const secrets = { lab: 's' };
 
   it('signs the time, the delivery ID and the exact body', async () => {
     const sent: { url: string; headers: Record<string, string>; body: string }[] = [];
@@ -17,13 +18,21 @@ describe('webhook sender', () => {
       });
       return new Response(null, { status: 202 });
     };
-    const sender = new WebhookSender({ url: 'http://api', secret: 's', behaviour: steady, send });
+    const sender = new WebhookSender({ url: 'http://api', secrets, behaviour: steady, send });
     await expect(sender.deliver(hook)).resolves.toBe(true);
     expect(sent[0]?.url).toBe('http://api/lab');
     expect(sent[0]?.headers['x-signature']).toBe(
       sign('s', Number(sent[0]?.headers['x-timestamp']), hook),
     );
     expect(sign('s', 1, hook)).not.toBe(sign('s', 1, { ...hook, deliveryId: 'another' }));
+    expect(sign('s', 1, hook)).not.toBe(sign('s', 1, { ...hook, partner: 'pharmacy' }));
+  });
+
+  it('sends nothing for a partner whose secret it does not have', async () => {
+    const send = jest.fn();
+    const sender = new WebhookSender({ url: 'http://api', secrets, behaviour: steady, send });
+    await expect(sender.deliver(webhook('pharmacy', {}), 5)).resolves.toBe(false);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('keeps the delivery ID when it sends again', async () => {
@@ -33,7 +42,7 @@ describe('webhook sender', () => {
       return new Response(null, { status: 202 });
     };
     const behaviour = { ...steady, repeatRate: 1 };
-    new WebhookSender({ url: 'http://api', secret: 's', behaviour, send }).schedule(hook);
+    new WebhookSender({ url: 'http://api', secrets, behaviour, send }).schedule(hook);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(ids).toEqual([hook.deliveryId, hook.deliveryId]);
   });
