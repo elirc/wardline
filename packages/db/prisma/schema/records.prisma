@@ -46,6 +46,8 @@ model Patient {
   consents   Consent[]
   contacts   PatientContact[]
   policies   InsurancePolicy[]
+  careTeam   CareTeamMember[]
+  grants     BreakGlassGrant[]
 
   appointments Appointment[]
   messageDeliveries MessageDelivery[]
@@ -71,6 +73,28 @@ model PatientClinic {
   @@unique([clinicGroupId, patientId, clinicId])
   @@index([clinicGroupId, clinicId])
   @@map("patient_clinics")
+}
+
+/// A clinician who keeps access to the clinical parts of a restricted patient's record. Being
+/// on the team narrows who may read. It never gives access that a role does not.
+model CareTeamMember {
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String    @map("clinic_group_id") @db.Uuid
+  patientId     String    @map("patient_id") @db.Uuid
+  staffMemberId String    @map("staff_member_id") @db.Uuid
+  /// The account of the clinic admin who named them.
+  addedBy       String?   @map("added_by") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Set when the person leaves the team. Rows are ended and not deleted, so that a past team
+  /// can still be read.
+  removedAt     DateTime? @map("removed_at") @db.Timestamptz(3)
+
+  patient     Patient     @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  staffMember StaffMember @relation(fields: [clinicGroupId, staffMemberId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  // Named here because the generated name is longer than PostgreSQL allows.
+  @@index([clinicGroupId, patientId, staffMemberId], map: "care_team_members_patient_idx")
+  @@map("care_team_members")
 }
 
 /// One change to one field group of a record, written in the same transaction as the change.

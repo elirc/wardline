@@ -87,6 +87,7 @@ model StaffMember {
   account     Account           @relation(fields: [clinicGroupId, accountId], references: [clinicGroupId, id], onDelete: Restrict)
   assignments StaffAssignment[]
   provider    Provider?
+  careTeams   CareTeamMember[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, accountId])
