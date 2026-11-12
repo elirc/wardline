@@ -57,7 +57,7 @@ export function createPartnerServer(options: {
     }
 
     // For a developer: POST /send/lab with any JSON sends it on as that partner's webhook.
-    const sendAs = /^POST \/send\/([a-z]+)$/.exec(name)?.[1];
+    const sendAs = /^POST \/send\/(pharmacy|lab|clearinghouse)$/.exec(name)?.[1];
     if (sendAs && sender) {
       const hook = webhook(sendAs, await readJson(request));
       sender.schedule(hook);

@@ -12,6 +12,8 @@ Object.assign(process.env, {
   // Tests give each caller an address of its own through X-Forwarded-For.
   TRUSTED_PROXIES: '127.0.0.1,::1',
   PARTNERS_URL: 'http://127.0.0.1:9',
-  PARTNER_WEBHOOK_SECRET: 'test-webhook-secret',
-  PARTNER_WEBHOOK_SECRET_PREVIOUS: 'test-webhook-secret-before',
+  PARTNER_WEBHOOK_SECRET_PHARMACY: 'test-pharmacy-secret',
+  PARTNER_WEBHOOK_SECRET_LAB: 'test-lab-webhook-secret',
+  PARTNER_WEBHOOK_SECRET_LAB_PREVIOUS: 'test-lab-secret-before',
+  PARTNER_WEBHOOK_SECRET_CLEARINGHOUSE: 'test-clearinghouse-secret',
 });

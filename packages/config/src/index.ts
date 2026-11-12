@@ -28,9 +28,16 @@ const schema = z.object({
   /** Secure cookies need HTTPS, which local development does not have. */
   COOKIE_SECURE: z.stringbool().default(true),
   PARTNERS_URL: z.url(),
-  PARTNER_WEBHOOK_SECRET: secret,
-  /** Still accepted on incoming webhooks while partners move to the new secret. */
-  PARTNER_WEBHOOK_SECRET_PREVIOUS: secret.optional(),
+  /**
+   * Each partner signs its webhooks with its own secret, so one partner cannot speak for
+   * another. A `_PREVIOUS` one is still accepted while that partner moves to a new secret.
+   */
+  PARTNER_WEBHOOK_SECRET_PHARMACY: secret,
+  PARTNER_WEBHOOK_SECRET_PHARMACY_PREVIOUS: secret.optional(),
+  PARTNER_WEBHOOK_SECRET_LAB: secret,
+  PARTNER_WEBHOOK_SECRET_LAB_PREVIOUS: secret.optional(),
+  PARTNER_WEBHOOK_SECRET_CLEARINGHOUSE: secret,
+  PARTNER_WEBHOOK_SECRET_CLEARINGHOUSE_PREVIOUS: secret.optional(),
   FILES_DIR: z.string().min(1).default('./tmp/files'),
 });
 
