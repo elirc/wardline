@@ -242,7 +242,10 @@ describe('partner webhooks', () => {
   });
 
   describe('a body the worker could not read', () => {
-    /** Signs bytes that are not a JavaScript string, as a partner's own encoder would. */
+    /**
+     * Signs and sends bytes as a partner's own encoder would. Through fetch, because the test
+     * client turns a buffer with a JSON content type into JSON of its own.
+     */
     const postBytes = async (bytes: Buffer, type: string) => {
       const hook = await result();
       const timestamp = nowSeconds();
@@ -250,20 +253,30 @@ describe('partner webhooks', () => {
         .update(`${timestamp}.lab.${hook.deliveryId}.`)
         .update(bytes)
         .digest('hex');
-      return t
-        .http()
-        .post('/api/v1/webhooks/lab')
-        .set('content-type', type)
-        .set('x-delivery-id', hook.deliveryId)
-        .set('x-timestamp', String(timestamp))
-        .set('x-signature', signature)
-        .send(bytes);
+      const response = await fetch(`${base}/api/v1/webhooks/lab`, {
+        method: 'POST',
+        headers: {
+          'content-type': type,
+          'x-delivery-id': hook.deliveryId,
+          'x-timestamp': String(timestamp),
+          'x-signature': signature,
+        },
+        body: new Uint8Array(bytes),
+      });
+      const text = await response.text();
+      return { status: response.status, body: (text ? JSON.parse(text) : {}) as { code?: string } };
     };
 
     it('is refused when it is not valid JSON, even when it is signed', async () => {
       const response = await post({ ...(await result()), body: '{"reference": ' });
       expect(response.status).toBe(400);
       expect(await stored()).toEqual([]);
+    });
+
+    it('is stored when the same bytes are plain UTF-8', async () => {
+      const plain = Buffer.from((await result()).body, 'utf8');
+      const response = await postBytes(plain, 'application/json');
+      expect(response.status).toBe(202);
     });
 
     it('is refused when it starts with a byte order mark', async () => {
