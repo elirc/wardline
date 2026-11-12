@@ -10,7 +10,13 @@ import { Database } from './database';
  * has what the system does on nobody's permission, such as billing a completed visit.
  */
 export type AuditAction =
-  Permission | 'appointment:confirm' | 'appointment:no-show' | 'charge:create' | 'claim:create';
+  | Permission
+  | 'appointment:confirm'
+  | 'appointment:no-show'
+  | 'charge:create'
+  | 'charge:void'
+  | 'claim:create'
+  | 'claim:correct';
 
 export interface AuditEntry {
   action: AuditAction;

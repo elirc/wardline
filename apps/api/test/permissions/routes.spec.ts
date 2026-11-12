@@ -81,6 +81,14 @@ const ROUTES: Record<string, Access> = {
   'GET /api/v1/patients/:id/visits': 'visit:read',
   // Whoever may read an appointment may ask whether it has a visit (see "Visits and notes").
   'GET /api/v1/appointments/:id/visit': 'appointment:read',
+
+  'GET /api/v1/claims': 'claim:read',
+  'GET /api/v1/claims/:id': 'claim:read',
+  'POST /api/v1/claims/:id/submit': 'claim:submit',
+  // The matrix has no row for correcting or voiding. Its notes on billing give them these.
+  'POST /api/v1/claims/:id/correct': 'claim:submit',
+  'PATCH /api/v1/charges/:id': 'charge:update',
+  'POST /api/v1/charges/:id/void': 'charge:update',
 };
 
 const GROUP = '0197a5b0-0000-7000-8000-0000000000a1';
