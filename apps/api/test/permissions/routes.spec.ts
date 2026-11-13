@@ -25,6 +25,8 @@ const ROUTES: Record<string, Access> = {
   'DELETE /api/v1/session': 'public',
   'POST /api/v1/password-resets': 'public',
   'POST /api/v1/password-resets/:token': 'public',
+  // A partner has no session. Its signature lets it in, and the route checks that itself.
+  'POST /api/v1/webhooks/:partner': 'public',
 
   'POST /api/v1/patients/search': 'patient:search',
   'POST /api/v1/patients': 'patient:create',
@@ -73,6 +75,15 @@ const ROUTES: Record<string, Access> = {
   // The matrix has no row of its own for these two. Its notes on scheduling give each a permission.
   'POST /api/v1/appointments/:id/confirm': 'appointment:book',
   'POST /api/v1/appointments/:id/no-show': 'appointment:check-in',
+};
+
+/**
+ * Public routes that let in only a caller with a valid signature. To a call without one they
+ * answer 403 themselves, with the reason given here. That is not the guard turning somebody
+ * away, and the test below tells the two apart.
+ */
+const SIGNED: Record<string, string> = {
+  'POST /api/v1/webhooks/:partner': 'webhook-signature-invalid',
 };
 
 const GROUP = '0197a5b0-0000-7000-8000-0000000000a1';
@@ -187,7 +198,8 @@ describe('the routes of the API', () => {
     const turnedAway = await t.prisma.auditEvent.findMany({
       where: { requestId, resourceType: 'route', outcome: 'denied' },
     });
-    return { status: response.status, turnedAway };
+    const code: unknown = (response.body as { code?: unknown } | undefined)?.code;
+    return { status: response.status, code, turnedAway };
   }
 
   it('are all in the table, and the table lists nothing that is gone', () => {
@@ -214,16 +226,17 @@ describe('the routes of the API', () => {
   describe.each(Object.entries(ROUTES))('%s, which needs %s', (route, access) => {
     if (access === 'public') {
       it('answers somebody who is not signed in', async () => {
-        const { status, turnedAway } = await call(route, null);
+        const { status, code, turnedAway } = await call(route, null);
 
-        expect(status).not.toBe(403);
+        if (route in SIGNED) expect({ status, code }).toEqual({ status: 403, code: SIGNED[route] });
+        else expect(status).not.toBe(403);
         expect(turnedAway).toEqual([]);
       });
       return;
     }
 
     it('asks somebody who is not signed in to sign in', async () => {
-      expect(await call(route, null)).toEqual({ status: 401, turnedAway: [] });
+      expect(await call(route, null)).toMatchObject({ status: 401, turnedAway: [] });
     });
 
     it.each(ROLES)('gives %s the answer of the matrix', async (role) => {
