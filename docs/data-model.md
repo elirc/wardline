@@ -244,6 +244,24 @@ The application's database role cannot delete a service code, a charge or a clai
 - `statements`: `issued_at`, `due_on`, `total_cents`, `status`.
 - `payments`: `amount_cents` (negative for a refund), `method`, `status`, `idempotency_key`.
 
+```mermaid
+stateDiagram-v2
+  [*] --> draft
+  draft --> submitted
+  submitted --> accepted
+  submitted --> rejected
+  accepted --> paid
+  accepted --> denied
+  paid --> [*]
+```
+
+A draft follows its charges: a change to a charge changes its line and the total, and a voided
+charge leaves the claim. Submitting ends that, and publishes `claim.ready`. From then on the
+charges of the visit stay as they were sent. A rejected claim is not edited. It is corrected:
+a new draft takes the visit's charges and the patient's primary policy as they are by then,
+and the charges can be changed again until that draft is submitted. The answers of the
+clearinghouse arrive with WL-44.
+
 A patient's balance is always summed from statements and payments, never stored.
 
 ## Privacy, messages and notifications

@@ -155,6 +155,15 @@ their names in `withheld`.
 | `payment:take` | - | - | clinic | clinic | - | - | own | no |
 | `payment:refund` | - | - | - | clinic | - | - | - | no |
 
+- For charges and claims, `clinic` means the clinic of the visit, and the patient has to be
+  within the person's reach as well.
+- Changing a charge and voiding it both need `charge:update`, and are possible until the
+  visit's claim is submitted. The audit log names voiding `charge:void`.
+- Correcting a rejected claim needs `claim:submit`: the correction is a draft on its way to
+  being submitted. The audit log names it `claim:correct`.
+- Nobody holds a permission to make a charge or a claim. The system makes them when a visit is
+  completed, and the audit log names that `charge:create` and `claim:create`.
+
 ## Messages, privacy and audit
 
 | Permission | PHY | NUR | FD | BIL | CA | SA | PAT | Break-glass |
