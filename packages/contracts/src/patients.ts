@@ -168,10 +168,12 @@ export const patientRecord = z.object({
   /** Send it back with an edit. An outdated one gets a 409 `outdated-version`. */
   version: z.number().int(),
   /**
-   * The clinical parts of a restricted record are open to its care team only. Everyone who
-   * may read the record sees the flag, as they see its changes in the history.
+   * The clinical parts of a restricted record are open to its care team only. Staff who may
+   * read the record see the flag, as they see its changes in the history. It is left out for
+   * the patient's own account: the flag can be there to protect them or somebody else, and
+   * the portal should not raise the question.
    */
-  restricted: z.boolean(),
+  restricted: z.boolean().optional(),
   clinics: z.array(z.object({ id, name: z.string() })),
   identity: patientIdentity.optional(),
   demographics: patientDemographics.optional(),

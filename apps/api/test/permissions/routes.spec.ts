@@ -42,7 +42,12 @@ const ROUTES: Record<string, Access> = {
   'GET /api/v1/patients/:id/history': 'patient.history:read',
   'GET /api/v1/patients/:id/consents': 'consent:read',
   'POST /api/v1/patients/:id/consents': 'consent:record',
+  'GET /api/v1/patients/:id/restriction': 'patient:restrict',
+  'PUT /api/v1/patients/:id/restriction': 'patient:restrict',
+  'PUT /api/v1/patients/:id/care-team/:staffMemberId': 'patient:restrict',
+  'DELETE /api/v1/patients/:id/care-team/:staffMemberId': 'patient:restrict',
   'GET /api/v1/payers': 'patient.insurance:read',
+  'POST /api/v1/break-glass': 'break-glass:open',
 
   'GET /api/v1/clinics': 'clinic:read',
   'GET /api/v1/clinics/:id': 'clinic:read',

@@ -744,6 +744,21 @@ describe('break-glass, sharing consent and restricted records', () => {
       expect(forTeam.body.withheld).toEqual(['insurance']);
     });
 
+    it('shows the flag to staff who may read the record, and not to the patient', async () => {
+      caller = w.staff('front_desk');
+      expect((await read(w.lovelace).expect(200)).body.restricted).toBe(false);
+      await restricted();
+      for (const role of ['front_desk', 'billing', 'clinic_admin', 'nurse'] as const) {
+        caller = w.staff(role);
+        expect((await read(w.lovelace).expect(200)).body.restricted).toBe(true);
+      }
+      // It can be there to protect the patient or somebody else. The portal does not say.
+      caller = w.portal(w.lovelace);
+      const own = await read(w.lovelace).expect(200);
+      expect(own.body).toMatchObject({ id: w.lovelace.id, identity: { familyName: 'Lovelace' } });
+      expect(own.body).not.toHaveProperty('restricted');
+    });
+
     it('gives a team member nothing that their role does not', async () => {
       const frontDesk = await hire('front_desk');
       const elsewhere = await hire('physician', w.south);

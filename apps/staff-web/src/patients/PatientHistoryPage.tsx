@@ -15,6 +15,7 @@ const FIELDS: Record<string, [label: string, show?: (value: string) => string]> 
   dateOfBirth: ['Date of birth', formatDate],
   sex: ['Sex', (value) => SEX_LABELS[value as PatientSex] ?? value],
   language: ['Preferred language', languageName],
+  restricted: ['Restricted to the care team', (value) => (value === 'true' ? 'Yes' : 'No')],
 };
 
 /** Which contact a change was to. The record holds one of each kind. */
