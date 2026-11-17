@@ -13,5 +13,5 @@ export interface CheckedPatient<P extends Permission = Permission> {
   patientId: string;
   /** What the caller asked `PatientAccess` about. */
   permission: P;
-  audit: Pick<AuditEntry, 'patientId' | 'clinicId' | 'breakGlassGrantId'>;
+  audit: Pick<AuditEntry, 'patientId' | 'clinicId' | 'breakGlassGrantId' | 'consentId'>;
 }

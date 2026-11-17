@@ -35,9 +35,10 @@ export interface PatientGrant<P extends Permission = Permission> {
   /**
    * Spread this into the audit entry for whatever is done under the grant. A read by somebody
    * who holds an open break-glass grant carries its ID even when this permission did not need
-   * it, because `allows` may show more of the record under the same grant.
+   * it, because `allows` may show more of the record under the same grant. The same goes for
+   * the patient's consent to share and its ID.
    */
-  audit: Pick<AuditEntry, 'patientId' | 'clinicId' | 'breakGlassGrantId'>;
+  audit: Pick<AuditEntry, 'patientId' | 'clinicId' | 'breakGlassGrantId' | 'consentId'>;
   /**
    * Whether the same person may also use another permission on this patient, such as the one
    * for a field group. It records nothing, so use it to decide what to show, not to refuse.
@@ -54,14 +55,14 @@ interface PatientFacts {
   clinicIds: string[];
   /** The record is restricted and the caller is not on the care team. */
   clinicalPartsClosed: boolean;
-  /** The patient's consent to share the record across the group is in force. */
-  shared: boolean;
+  /** The patient's consent to share the record across the group, while it is in force. */
+  sharingConsentId: string | null;
   /** The caller's open break-glass grant for this patient. */
   grantId: string | null;
 }
 
 /** Nothing that widens or narrows the clinic rule. True for most callers of most patients. */
-const PLAIN = { clinicalPartsClosed: false, shared: false, grantId: null };
+const PLAIN = { clinicalPartsClosed: false, sharingConsentId: null, grantId: null };
 
 /**
  * What a restricted record closes to everyone outside the care team: notes, attachments,
@@ -117,10 +118,13 @@ export class PatientAccess {
         // An ID that found nothing here is not recorded as a patient: it may be a patient of
         // another group, or nobody.
         ...(facts && { patientId }),
+        // Whoever reviews a grant should also see what was tried and refused while it was open.
+        ...(facts?.grantId && { breakGlassGrantId: facts.grantId }),
         outcome: 'denied',
       });
       throw facts ? forbidden() : notFound('patient');
     }
+    const readsRecord = POLICY[permission].breakGlass;
     return {
       patientId,
       permission,
@@ -128,7 +132,8 @@ export class PatientAccess {
       audit: {
         patientId,
         ...(decision.clinicId && { clinicId: decision.clinicId }),
-        ...(facts.grantId && POLICY[permission].breakGlass && { breakGlassGrantId: facts.grantId }),
+        ...(readsRecord && facts.grantId && { breakGlassGrantId: facts.grantId }),
+        ...(readsRecord && facts.sharingConsentId && { consentId: facts.sharingConsentId }),
       },
       allows: (other) => decide(ctx, facts, other) !== null,
       basisFor: (other) => decide(ctx, facts, other)?.basis ?? null,
@@ -168,10 +173,14 @@ export class PatientAccess {
       ...facts,
       clinicalPartsClosed,
       // Somebody at one of the patient's clinics gains nothing from the consent.
-      shared:
-        !atTheirClinic && (await this.consents.current(ctx, tx, patientId, 'group_sharing')).given,
+      sharingConsentId: atTheirClinic ? null : await this.sharingConsent(ctx, tx, patientId),
       grantId: await this.breakGlass.openGrantId(ctx, tx, patientId),
     };
+  }
+
+  private async sharingConsent(ctx: TenantContext, tx: Db, patientId: string) {
+    const { given, consentId } = await this.consents.current(ctx, tx, patientId, 'group_sharing');
+    return given ? consentId : null;
   }
 
   private async onCareTeam(ctx: TenantContext, tx: Db, patientId: string, staffMemberId: string) {
@@ -213,11 +222,13 @@ function decide(
   // The two ways past the clinic rule. Both are for reading the record, which is what the
   // policy marks `breakGlass`, and for somebody whose role as a physician or nurse allows the
   // same thing at their own clinic. A grant held by somebody who has since lost that role
-  // opens nothing.
+  // opens nothing. Today every such row is open to both roles, so the role check never
+  // refuses anyone who got this far. It is here for the day the matrix marks a row that only
+  // physicians have.
   if (actor.kind !== 'staff' || !POLICY[permission].breakGlass) return null;
   const asTheirRole = grantFor({ kind: 'staff', clinicRoles: asClinician(actor) }, permission);
   if (asTheirRole.clinicIds.length === 0) return null;
-  if (patient.shared && !closed) return { basis: 'sharing' };
+  if (patient.sharingConsentId && !closed) return { basis: 'sharing' };
   if (patient.grantId) return { basis: 'break-glass' };
   return null;
 }

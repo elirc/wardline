@@ -21,6 +21,8 @@ export interface AuditEntry {
   /** Names of the field groups shown or changed. Never their values. */
   fieldGroups?: string[];
   breakGlassGrantId?: string;
+  /** The patient's consent to share across the group, when a read relied on it. */
+  consentId?: string;
   outcome?: 'allowed' | 'denied';
 }
 
