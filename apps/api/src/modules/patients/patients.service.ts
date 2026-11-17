@@ -153,6 +153,7 @@ export class PatientsService {
       id: patient.id,
       status: patient.status,
       version: patient.version,
+      restricted: patient.restricted,
       clinics: patient.clinics
         .map(({ clinic }) => clinic)
         .sort((a, b) => a.name.localeCompare(b.name)),

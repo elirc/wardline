@@ -145,6 +145,7 @@ describe('the patient register over HTTP', () => {
         id: expect.any(String),
         status: 'active',
         version: 1,
+        restricted: false,
         clinics: [{ id: w.north.id, name: 'North' }],
         identity: {
           recordNumber: expect.stringMatching(/^P\d{8}$/),
@@ -304,6 +305,7 @@ describe('the patient register over HTTP', () => {
           id: w.lovelace.id,
           status: 'active',
           version: 1,
+          restricted: false,
           clinics: [{ id: w.north.id, name: 'North' }],
           ...Object.fromEntries(shown.map((group) => [group, groups()[group]])),
           withheld,
