@@ -80,6 +80,10 @@ describe('break-glass, sharing consent and restricted records', () => {
   };
   const restrict = (patient: { id: string }, body: object) =>
     t.http().put(`${PATIENTS}/${patient.id}/restriction`).send(body);
+  const join = (patient: { id: string }, staffMemberId: string) =>
+    t.http().put(`${PATIENTS}/${patient.id}/care-team/${staffMemberId}`);
+  const leave = (patient: { id: string }, staffMemberId: string) =>
+    t.http().delete(`${PATIENTS}/${patient.id}/care-team/${staffMemberId}`);
 
   describe('opening a grant', () => {
     // docs/permissions-matrix.md: break-glass:open, for all seven roles. Byron is registered
@@ -229,6 +233,24 @@ describe('break-glass, sharing consent and restricted records', () => {
       expect(await t.prisma.outboxEvent.count()).toBe(0);
     });
 
+    it('cannot be longer than an hour, whoever writes the row', async () => {
+      const grant = {
+        clinicGroupId: w.group.id,
+        accountId: randomUUID(),
+        patientId: w.byron.id,
+        reasonCode: 'emergency',
+        reasonText: REASON,
+        grantedAt: new Date(),
+      };
+      const endsAfter = (ms: number) =>
+        t.prisma.breakGlassGrant.create({
+          data: { ...grant, expiresAt: new Date(grant.grantedAt.getTime() + ms) },
+        });
+      await expect(endsAfter(HOUR_MS + 1)).rejects.toThrow(/at_most_an_hour/);
+      await expect(endsAfter(0)).rejects.toThrow(/at_most_an_hour/);
+      await endsAfter(HOUR_MS);
+    });
+
     it('keeps who, whom, why and until when out of reach of the application', async () => {
       const nurse = w.staff('nurse');
       const grant = await seedGrant(nurse, w.byron, 1000);
@@ -301,7 +323,7 @@ describe('break-glass, sharing consent and restricted records', () => {
 
     it('refuses every write', async () => {
       const nurse = w.staff('nurse');
-      await seedGrant(nurse, w.byron, 60_000);
+      const grant = await seedGrant(nurse, w.byron, 60_000);
       caller = nurse;
       await t
         .http()
@@ -330,6 +352,12 @@ describe('break-glass, sharing consent and restricted records', () => {
         version: 1,
       });
       expect(await t.prisma.consent.count()).toBe(0);
+      // What was tried and refused during the hour is found with the grant.
+      const refused = await t.prisma.auditEvent.findMany({ where: { outcome: 'denied' } });
+      expect(refused).toHaveLength(8);
+      for (const entry of refused) {
+        expect(entry).toMatchObject({ patientId: w.byron.id, breakGlassGrantId: grant.id });
+      }
     });
 
     it('opens nothing for another patient, or for another clinician', async () => {
@@ -391,15 +419,23 @@ describe('break-glass, sharing consent and restricted records', () => {
 
   describe('consent to share across the group', () => {
     it('lets physicians and nurses of other clinics read, and nobody else', async () => {
-      await share(w.byron);
+      const consent = await share(w.byron);
       for (const role of ['physician', 'nurse'] as const) {
         caller = w.staff(role);
         const { body } = await read(w.byron).expect(200);
         expect(body.identity).toMatchObject({ familyName: 'Byron' });
         const notes = await access.require(caller, db.for(caller), w.byron.id, 'visit-note:read');
-        expect(notes).toMatchObject({ basis: 'sharing', audit: { patientId: w.byron.id } });
+        expect(notes).toMatchObject({
+          basis: 'sharing',
+          audit: { patientId: w.byron.id, consentId: consent.id },
+        });
         expect(notes.audit.breakGlassGrantId).toBeUndefined();
       }
+      // The entry says which consent let somebody from another clinic in.
+      expect(await audits('patient:read')).toMatchObject([
+        { consentId: consent.id, clinicId: null, breakGlassGrantId: null, outcome: 'allowed' },
+        { consentId: consent.id, clinicId: null, breakGlassGrantId: null, outcome: 'allowed' },
+      ]);
       for (const role of ['front_desk', 'billing', 'clinic_admin'] as const) {
         caller = w.staff(role);
         await read(w.byron).expect(403);
@@ -426,6 +462,17 @@ describe('break-glass, sharing consent and restricted records', () => {
       await read(w.byron).expect(200);
       await share(w.byron, 'withdrawn');
       await read(w.byron).expect(403);
+      expect((await audits('patient:read')).at(-1)).toMatchObject({
+        outcome: 'denied',
+        consentId: null,
+      });
+      // At the patient's own clinic nobody relies on the consent, so no entry names it.
+      await share(w.lovelace);
+      await read(w.lovelace).expect(200);
+      expect((await audits('patient:read')).at(-1)).toMatchObject({
+        clinicId: w.north.id,
+        consentId: null,
+      });
 
       await t.prisma.consent.create({
         data: {
@@ -441,7 +488,7 @@ describe('break-glass, sharing consent and restricted records', () => {
   });
 
   describe('restricting a record', () => {
-    // docs/permissions-matrix.md: patient:restrict, for all seven roles.
+    // docs/permissions-matrix.md: patient:restrict, for all seven roles, on each of its routes.
     it.each<[string, (w: World) => TenantContext, number]>([
       ['physician', (w) => w.staff('physician'), 403],
       ['nurse', (w) => w.staff('nurse'), 403],
@@ -451,39 +498,48 @@ describe('break-glass, sharing consent and restricted records', () => {
       ['system admin', (w) => w.operator(), 403],
       ['patient', (w) => w.portal(w.lovelace), 403],
     ])('answers the %s as the matrix says', async (_, as, status) => {
+      const { staffMemberId } = await hire('nurse');
       caller = as(w);
-      await restrict(w.lovelace, { version: 1, restricted: true, careTeam: [] }).expect(status);
+      await t.http().get(`${PATIENTS}/${w.lovelace.id}/restriction`).expect(status);
+      await restrict(w.lovelace, { version: 1, restricted: true }).expect(status);
+      await join(w.lovelace, staffMemberId).expect(status);
+      await leave(w.lovelace, staffMemberId).expect(status);
+
+      const allowed = status === 200;
       expect(await t.prisma.patient.findUnique({ where: { id: w.lovelace.id } })).toMatchObject({
-        restricted: status === 200,
+        restricted: allowed,
       });
-      expect(await audits('patient:restrict')).toMatchObject([
-        { outcome: status === 200 ? 'allowed' : 'denied' },
-      ]);
+      expect(await t.prisma.careTeamMember.count()).toBe(allowed ? 1 : 0);
+      const entries = await audits('patient:restrict');
+      expect(entries).toHaveLength(4);
+      for (const entry of entries) expect(entry.outcome).toBe(allowed ? 'allowed' : 'denied');
     });
 
     it('is for the admin of a clinic where the patient is registered, in the same group', async () => {
-      const body = { version: 1, restricted: true, careTeam: [] };
+      const { staffMemberId } = await hire('nurse');
+      const body = { version: 1, restricted: true };
+      const everyRoute = async (patient: { id: string }, status: number) => {
+        await t.http().get(`${PATIENTS}/${patient.id}/restriction`).expect(status);
+        await restrict(patient, body).expect(status);
+        await join(patient, staffMemberId).expect(status);
+        await leave(patient, staffMemberId).expect(status);
+      };
       caller = w.staff('clinic_admin', w.south);
-      await restrict(w.lovelace, body).expect(403);
-      await restrict(w.foreign, body).expect(404);
+      await everyRoute(w.lovelace, 403);
+      await everyRoute(w.foreign, 404);
       caller = { ...w.staff('clinic_admin'), clinicGroupId: w.otherGroup.id };
-      await restrict(w.lovelace, body).expect(404);
+      await everyRoute(w.lovelace, 404);
       expect(await t.prisma.patient.count({ where: { restricted: true } })).toBe(0);
+      expect(await t.prisma.careTeamMember.count()).toBe(0);
     });
 
-    it('names the care team, keeps what changed, and ends the rows of people who leave', async () => {
-      const [doctor, nurse] = [await hire('physician'), await hire('nurse')];
+    it('sets the flag, keeps what it was, and leaves the care team alone', async () => {
+      const nurse = await hire('nurse');
       caller = w.staff('clinic_admin');
-      const first = await restrict(w.lovelace, {
-        version: 1,
-        restricted: true,
-        careTeam: [doctor.staffMemberId, nurse.staffMemberId, doctor.staffMemberId],
-      }).expect(200);
-      expect(first.body).toEqual({
-        restricted: true,
-        careTeam: [doctor.staffMemberId, nurse.staffMemberId],
-        version: 2,
-      });
+      await join(w.lovelace, nurse.staffMemberId).expect(200);
+
+      const { body } = await restrict(w.lovelace, { version: 1, restricted: true }).expect(200);
+      expect(body).toEqual({ restricted: true, careTeam: [nurse.staffMemberId], version: 2 });
       expect(await t.prisma.patientRecordVersion.findMany()).toMatchObject([
         {
           patientId: w.lovelace.id,
@@ -493,57 +549,106 @@ describe('break-glass, sharing consent and restricted records', () => {
           changedBy: accountOf(caller),
         },
       ]);
-
-      const second = await restrict(w.lovelace, {
-        version: 2,
-        restricted: true,
-        careTeam: [nurse.staffMemberId],
-      }).expect(200);
-      expect(second.body).toMatchObject({ careTeam: [nurse.staffMemberId], version: 3 });
-      const rows = await t.prisma.careTeamMember.findMany({ orderBy: { id: 'asc' } });
-      expect(rows).toMatchObject([
-        { staffMemberId: doctor.staffMemberId, addedBy: accountOf(caller) },
-        { staffMemberId: nurse.staffMemberId, removedAt: null },
-      ]);
-      expect(rows[0]!.removedAt).not.toBeNull();
-      expect(await audits('patient:restrict')).toMatchObject([
-        { patientId: w.lovelace.id, clinicId: w.north.id, resourceId: w.lovelace.id },
-        { patientId: w.lovelace.id },
-      ]);
-      // The flag did not change the second time, so the history has one row.
-      expect(await t.prisma.patientRecordVersion.count()).toBe(1);
+      expect((await audits('patient:restrict')).at(-1)).toMatchObject({
+        resourceType: 'patient',
+        resourceId: w.lovelace.id,
+        patientId: w.lovelace.id,
+        clinicId: w.north.id,
+      });
     });
 
-    it('does nothing when nothing would change, and refuses an outdated version', async () => {
+    it('does nothing when the flag would not change, and refuses an outdated version', async () => {
       caller = w.staff('clinic_admin');
-      const same = await restrict(w.lovelace, { version: 1, restricted: false, careTeam: [] });
+      const same = await restrict(w.lovelace, { version: 1, restricted: false }).expect(200);
       expect(same.body).toEqual({ restricted: false, careTeam: [], version: 1 });
       expect(await audits('patient:restrict')).toEqual([]);
 
-      const body = { version: 1, restricted: true, careTeam: [] };
+      const body = { version: 1, restricted: true };
       const answers = await Promise.all([restrict(w.lovelace, body), restrict(w.lovelace, body)]);
       expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
-      const late = await restrict(w.lovelace, { ...body, restricted: false }).expect(409);
+      const late = await restrict(w.lovelace, { version: 1, restricted: false }).expect(409);
       expect(late.body.code).toBe('outdated-version');
+      expect(await t.prisma.patientRecordVersion.count()).toBe(1);
+    });
+
+    it('shows the care team, and changes it one person at a time', async () => {
+      const [doctor, nurse] = [await hire('physician'), await hire('nurse')];
+      const admin = w.staff('clinic_admin');
+      caller = admin;
+      const state = () => t.http().get(`${PATIENTS}/${w.lovelace.id}/restriction`);
+      expect((await state().expect(200)).body).toEqual({
+        restricted: false,
+        careTeam: [],
+        version: 1,
+      });
+
+      await join(w.lovelace, doctor.staffMemberId).expect(200);
+      const both = await join(w.lovelace, nurse.staffMemberId).expect(200);
+      expect(both.body.careTeam).toEqual([doctor.staffMemberId, nurse.staffMemberId]);
+      // Adding somebody again changes nothing and is not recorded as a change.
+      await join(w.lovelace, nurse.staffMemberId).expect(200);
+
+      caller = w.staff('clinic_admin');
+      const one = await leave(w.lovelace, doctor.staffMemberId).expect(200);
+      expect(one.body).toEqual({ restricted: false, careTeam: [nurse.staffMemberId], version: 1 });
+      await leave(w.lovelace, doctor.staffMemberId).expect(200);
+      expect((await state().expect(200)).body).toEqual(one.body);
+
+      // Whoever leaves keeps their row, with who took them off.
+      const rows = await t.prisma.careTeamMember.findMany({ orderBy: { id: 'asc' } });
+      expect(rows).toMatchObject([
+        { staffMemberId: doctor.staffMemberId, addedBy: accountOf(admin) },
+        { staffMemberId: nurse.staffMemberId, removedAt: null, removedBy: null },
+      ]);
+      expect(rows[0]).toMatchObject({ removedBy: accountOf(caller) });
+      expect(rows[0]!.removedAt).not.toBeNull();
+
+      expect(await audits('patient:restrict')).toMatchObject([
+        { resourceType: 'care-team', resourceIds: [] },
+        { resourceType: 'care-team-member', resourceId: doctor.staffMemberId },
+        { resourceType: 'care-team-member', resourceId: nurse.staffMemberId },
+        { resourceType: 'care-team-member', resourceId: doctor.staffMemberId },
+        { resourceType: 'care-team', resourceIds: [nurse.staffMemberId] },
+      ]);
+    });
+
+    it('keeps the changes of two admins who work at once', async () => {
+      const people = await Promise.all([hire('physician'), hire('nurse'), hire('nurse')]);
+      caller = w.staff('clinic_admin');
+      await join(w.lovelace, people[0].staffMemberId).expect(200);
+
+      const answers = await Promise.all([
+        join(w.lovelace, people[1].staffMemberId),
+        join(w.lovelace, people[2].staffMemberId),
+        join(w.lovelace, people[2].staffMemberId),
+        leave(w.lovelace, people[0].staffMemberId),
+      ]);
+      expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200]);
+      const open = await t.prisma.careTeamMember.findMany({ where: { removedAt: null } });
+      expect(open.map((row) => row.staffMemberId).sort()).toEqual(
+        [people[1].staffMemberId, people[2].staffMemberId].sort(),
+      );
+    });
+
+    it('holds one open row for each person and patient, whoever writes it', async () => {
+      const { staffMemberId } = await hire('nurse');
+      const row = { clinicGroupId: w.group.id, patientId: w.lovelace.id, staffMemberId };
+      await t.prisma.careTeamMember.create({ data: row });
+      await expect(t.prisma.careTeamMember.create({ data: row })).rejects.toMatchObject({
+        code: 'P2002',
+      });
     });
 
     it('refuses somebody who is not staff of this clinic group, and changes nothing', async () => {
       const other = await t.make.staff(w.otherGroup, []);
       caller = w.staff('clinic_admin');
       for (const stranger of [other.staffMember.id, randomUUID()]) {
-        const { body } = await restrict(w.lovelace, {
-          version: 1,
-          restricted: true,
-          careTeam: [stranger],
-        }).expect(422);
+        const { body } = await join(w.lovelace, stranger).expect(422);
         expect(body.code).toBe('unknown-staff-member');
       }
-      await restrict(w.lovelace, { version: 1, restricted: true, careTeam: ['x'] }).expect(400);
-      expect(await t.prisma.patient.findUnique({ where: { id: w.lovelace.id } })).toMatchObject({
-        restricted: false,
-        version: 1,
-      });
+      await join(w.lovelace, 'not-an-id').expect(404);
       expect(await t.prisma.careTeamMember.count()).toBe(0);
+      expect(await audits('patient:restrict')).toEqual([]);
     });
   });
 
@@ -563,11 +668,8 @@ describe('break-glass, sharing consent and restricted records', () => {
     const restricted = async () => {
       const [onTeam, offTeam] = [await hire('physician'), await hire('nurse')];
       caller = w.staff('clinic_admin');
-      await restrict(w.lovelace, {
-        version: 1,
-        restricted: true,
-        careTeam: [onTeam.staffMemberId],
-      }).expect(200);
+      await restrict(w.lovelace, { version: 1, restricted: true }).expect(200);
+      await join(w.lovelace, onTeam.staffMemberId).expect(200);
       return { onTeam: onTeam.ctx, offTeam: offTeam.ctx };
     };
 
@@ -595,11 +697,9 @@ describe('break-glass, sharing consent and restricted records', () => {
       const frontDesk = await hire('front_desk');
       const elsewhere = await hire('physician', w.south);
       caller = w.staff('clinic_admin');
-      await restrict(w.lovelace, {
-        version: 1,
-        restricted: true,
-        careTeam: [frontDesk.staffMemberId, elsewhere.staffMemberId],
-      }).expect(200);
+      await restrict(w.lovelace, { version: 1, restricted: true }).expect(200);
+      await join(w.lovelace, frontDesk.staffMemberId).expect(200);
+      await join(w.lovelace, elsewhere.staffMemberId).expect(200);
       for (const { ctx } of [frontDesk, elsewhere]) {
         await expect(
           access.require(ctx, db.for(ctx), w.lovelace.id, 'visit-note:read'),
@@ -662,7 +762,7 @@ describe('break-glass, sharing consent and restricted records', () => {
     it('opens again to everyone at the clinic when the restriction is lifted', async () => {
       const { offTeam } = await restricted();
       caller = w.staff('clinic_admin');
-      await restrict(w.lovelace, { version: 2, restricted: false, careTeam: [] }).expect(200);
+      await restrict(w.lovelace, { version: 2, restricted: false }).expect(200);
       const notes = await access.require(
         offTeam,
         db.for(offTeam),

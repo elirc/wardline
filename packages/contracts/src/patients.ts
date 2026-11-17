@@ -315,11 +315,12 @@ export const patientHistoryResponse = page(patientRecordChange).extend({
 export type PatientHistoryResponse = z.infer<typeof patientHistoryResponse>;
 export const patientHistoryQuery = pageQuery;
 
-// GET and PUT /patients/:id/restriction
+// GET and PUT /patients/:id/restriction, PUT and DELETE /patients/:id/care-team/:staffMemberId
 
 /**
  * Whether the record is restricted, and the care team: the staff members who keep access to
- * its clinical parts while it is. See docs/permissions-matrix.md.
+ * its clinical parts while it is. See docs/permissions-matrix.md. Every one of the four
+ * routes answers with this.
  */
 export const patientRestriction = z.object({
   restricted: z.boolean(),
@@ -329,10 +330,13 @@ export const patientRestriction = z.object({
 });
 export type PatientRestriction = z.infer<typeof patientRestriction>;
 
-/** Replaces both. Staff members left out of `careTeam` leave the team. */
+/**
+ * Sets the flag and leaves the care team alone. The team changes one person at a time, with
+ * `PUT` and `DELETE` on `/care-team/:staffMemberId`, so nobody is removed by being left out
+ * of a list, and two admins who work at once both keep their changes.
+ */
 export const setPatientRestrictionRequest = z.object({
   version: z.number().int(),
   restricted: z.boolean(),
-  careTeam: z.array(id).max(50),
 });
 export type SetPatientRestrictionRequest = z.infer<typeof setPatientRestrictionRequest>;
