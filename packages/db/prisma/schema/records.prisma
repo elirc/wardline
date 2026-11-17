@@ -88,6 +88,8 @@ model CareTeamMember {
   /// Set when the person leaves the team. Rows are ended and not deleted, so that a past team
   /// can still be read.
   removedAt     DateTime? @map("removed_at") @db.Timestamptz(3)
+  /// The account of the clinic admin who took them off.
+  removedBy     String?   @map("removed_by") @db.Uuid
 
   patient     Patient     @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
   staffMember StaffMember @relation(fields: [clinicGroupId, staffMemberId], references: [clinicGroupId, id], onDelete: Restrict)

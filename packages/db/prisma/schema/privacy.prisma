@@ -29,6 +29,8 @@ model AuditEvent {
   /// Names of the field groups shown or changed. Never their values.
   fieldGroups       String[]     @default([]) @map("field_groups")
   breakGlassGrantId String?      @map("break_glass_grant_id") @db.Uuid
+  /// The consent to share across the group that a read relied on.
+  consentId         String?      @map("consent_id") @db.Uuid
   outcome           AuditOutcome @default(allowed)
   requestId         String?      @map("request_id")
   /// What changed, as a flat object of codes and IDs. Never free text or patient data.

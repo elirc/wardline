@@ -27,6 +27,7 @@ CREATE TABLE "care_team_members" (
     "added_by" UUID,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "removed_at" TIMESTAMPTZ(3),
+    "removed_by" UUID,
 
     CONSTRAINT "care_team_members_pkey" PRIMARY KEY ("id")
 );
@@ -52,3 +53,11 @@ ALTER TABLE "care_team_members" ADD CONSTRAINT "care_team_members_clinic_group_i
 -- and record its review. It cannot lengthen a grant, change its reason or remove it.
 REVOKE UPDATE, DELETE ON "break_glass_grants" FROM "wardline_app";
 GRANT UPDATE ("reviewed_by", "review_outcome") ON "break_glass_grants" TO "wardline_app";
+
+-- Rule 2 of break-glass (docs/permissions-matrix.md), for whoever inserts a grant next.
+ALTER TABLE "break_glass_grants" ADD CONSTRAINT "break_glass_grants_at_most_an_hour"
+  CHECK ("expires_at" > "granted_at" AND "expires_at" <= "granted_at" + INTERVAL '60 minutes');
+
+-- Somebody is on a care team once. Adding them again while they are on it does nothing.
+CREATE UNIQUE INDEX "care_team_members_one_open_row" ON "care_team_members"
+  ("clinic_group_id", "patient_id", "staff_member_id") WHERE "removed_at" IS NULL;
