@@ -1,0 +1,69 @@
+enum MessageThreadStatus {
+  open
+  /// Takes no more messages. The patient starts a new thread.
+  closed
+
+  @@map("message_thread_status")
+}
+
+enum MessageSender {
+  patient
+  /// A physician or a nurse of the thread's clinic.
+  care_team
+
+  @@map("message_sender")
+}
+
+/// A conversation between one patient and the care team of one clinic where the patient is
+/// registered. The four counters are changed only together with the messages they count, and
+/// what is unread is their difference.
+model MessageThread {
+  id                String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId     String              @map("clinic_group_id") @db.Uuid
+  patientId         String              @map("patient_id") @db.Uuid
+  clinicId          String              @map("clinic_id") @db.Uuid
+  /// Written by the patient. Treated like the text of a message.
+  subject           String
+  status            MessageThreadStatus @default(open)
+  /// How many messages the patient has sent, and how many the care team.
+  fromPatient       Int                 @default(0) @map("from_patient")
+  fromCareTeam      Int                 @default(0) @map("from_care_team")
+  /// How many of the care team's messages the patient has been shown.
+  seenByPatient     Int                 @default(0) @map("seen_by_patient")
+  /// How many of the patient's messages anyone on the care team has been shown.
+  seenByCareTeam    Int                 @default(0) @map("seen_by_care_team")
+  lastMessageAt     DateTime            @default(now()) @map("last_message_at") @db.Timestamptz(3)
+  closedAt          DateTime?           @map("closed_at") @db.Timestamptz(3)
+  /// Not a foreign key, see "who did it" in docs/data-model.md.
+  closedByAccountId String?             @map("closed_by_account_id") @db.Uuid
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient  Patient   @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic   Clinic    @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+  messages Message[]
+
+  @@unique([clinicGroupId, id])
+  @@index([clinicGroupId, patientId, lastMessageAt(sort: Desc), id(sort: Desc)], map: "message_threads_patient_idx")
+  @@index([clinicGroupId, clinicId, lastMessageAt(sort: Desc), id(sort: Desc)], map: "message_threads_clinic_idx")
+  @@map("message_threads")
+}
+
+/// One message. Rows are only ever added, and the application's database role cannot change
+/// or delete them.
+model Message {
+  id              String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId   String        @map("clinic_group_id") @db.Uuid
+  threadId        String        @map("thread_id") @db.Uuid
+  /// 1 for the first message of the thread, then 2, without gaps. It is the order of reading.
+  position        Int
+  sender          MessageSender
+  /// Not a foreign key, see "who did it" in docs/data-model.md.
+  senderAccountId String?       @map("sender_account_id") @db.Uuid
+  body            String
+  sentAt          DateTime      @map("sent_at") @db.Timestamptz(3)
+
+  thread MessageThread @relation(fields: [clinicGroupId, threadId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, threadId, position])
+  @@map("messages")
+}
