@@ -8,7 +8,8 @@ import { Database } from './database';
  * What was done. Usually the permission it needed. A change that is made under another
  * change's permission has a name of its own here, so that the log tells the two apart.
  */
-export type AuditAction = Permission | 'appointment:confirm' | 'appointment:no-show';
+export type AuditAction =
+  Permission | 'appointment:confirm' | 'appointment:no-show' | 'message-thread:close';
 
 export interface AuditEntry {
   action: AuditAction;
