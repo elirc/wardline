@@ -1,0 +1,23 @@
+/// One clinic's numbers for one date on its own calendar. Only the nightly job writes it, and
+/// it holds counts and totals, never anything about one patient.
+model ReportClinicDay {
+  id               String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId    String   @map("clinic_group_id") @db.Uuid
+  clinicId         String   @map("clinic_id") @db.Uuid
+  localDate        DateTime @map("local_date") @db.Date
+  /// Minutes the providers offered, each multiplied by the places of its block.
+  availableMinutes Int      @map("available_minutes")
+  /// Minutes of the appointments that held a place, so of all but the cancelled ones.
+  bookedMinutes    Int      @map("booked_minutes")
+  /// Appointments that held a place. The no-show rate is counted against these.
+  appointmentCount Int      @map("appointment_count")
+  completedCount   Int      @map("completed_count")
+  /// Cancelled for good. One that was moved to another time is not counted.
+  cancelledCount   Int      @map("cancelled_count")
+  noShowCount      Int      @map("no_show_count")
+
+  clinic Clinic @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, clinicId, localDate])
+  @@map("report_clinic_days")
+}
