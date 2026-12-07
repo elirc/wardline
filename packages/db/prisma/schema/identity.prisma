@@ -98,15 +98,38 @@ model PasswordReset {
 model ServiceClient {
   id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   clinicGroupId String    @map("clinic_group_id") @db.Uuid
+  /// Never reused, also after the client is revoked, so the audit log names one thing.
   name          String
-  keyHash       String    @unique @map("key_hash")
+  /// Names from SERVICE_CLIENT_PERMISSIONS. Anything else is ignored when the key is read.
   permissions   String[]
   revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
-  lastUsedAt    DateTime? @map("last_used_at") @db.Timestamptz(3)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  clinicGroup ClinicGroup @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
+  clinicGroup ClinicGroup        @relation(fields: [clinicGroupId], references: [id], onDelete: Restrict)
+  keys        ServiceClientKey[]
 
+  @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, name])
   @@map("service_clients")
+}
+
+/// One key of a service client. A client holds two while a key is being replaced.
+model ServiceClientKey {
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId   String    @map("clinic_group_id") @db.Uuid
+  serviceClientId String    @map("service_client_id") @db.Uuid
+  /// SHA-256 of the key. The key itself is shown once, when it is made.
+  keyHash         String    @unique @map("key_hash")
+  /// The first characters of the key, so a person can tell two keys apart.
+  prefix          String
+  /// Set when a newer key replaces this one. Empty means it works until it is revoked.
+  expiresAt       DateTime? @map("expires_at") @db.Timestamptz(3)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(3)
+  lastUsedAt      DateTime? @map("last_used_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  client ServiceClient @relation(fields: [clinicGroupId, serviceClientId], references: [clinicGroupId, id], onDelete: Cascade)
+
+  @@index([clinicGroupId, serviceClientId])
+  @@map("service_client_keys")
 }
