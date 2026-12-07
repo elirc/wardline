@@ -236,17 +236,28 @@ A patient's balance is always summed from statements and payments, never stored.
   same moment, the one added last counts. A kind with no such row is not given. One index
   serves that question: patient, kind, `effective_at` and ID, the last two newest first.
 - `break_glass_grants`: account, patient, `reason_code`, `reason_text`, `granted_at`,
-  `expires_at`, `reviewed_by`, `review_outcome`. A grant is open until `expires_at`, by the
-  database's clock, and a check keeps that within 60 minutes of `granted_at`. The
-  application's database role can add grants and fill in the two review columns. It cannot
-  change the rest or delete a row.
+  `expires_at`, `review_clinic_ids`, `reviewed_by`, `reviewed_at`, `review_outcome`,
+  `review_note`. A grant is open until `expires_at`, by the database's clock, and a check
+  keeps that within 60 minutes of `granted_at`. `review_clinic_ids` are the patient's clinics
+  when the grant was opened, and their admins review it. The application's database role can
+  add grants and fill in the four review columns, once: a trigger refuses a second review. It
+  cannot change the rest or delete a row.
 - `audit_events`: who, role, clinic, patient, `action`, `resource_type`, `resource_id`,
   `field_groups`, `break_glass_grant_id`, `consent_id`, `outcome`, `request_id`,
   `occurred_at`, `detail`. It holds the names of fields and never their values. A read that
   relied on a break-glass grant or on consent to share names it. `detail` is a small, flat
   object of codes and IDs for the few actions that need it, such as
-  `{ change: 'given', role, clinicId }`. Partitioned by month, and the application's database
-  role can only insert and select.
+  `{ change: 'given', role, clinicId }`. The application's database role can only insert and
+  select.
+
+  Partitioned by month, in the `audit` schema. A job on the worker runs every day and makes
+  the partitions of this month and the next three where they are missing. The application's
+  role cannot create tables: it may call `ensure_next_audit_partitions()`, which runs with
+  its owner's rights, takes no arguments and can make only those four. A row for a month
+  without a partition lands in `audit.audit_events_default`. That is an alarm, because the
+  month cannot get its partition while the row is there: the job logs an error with
+  `alarm: audit-default-partition` and fails, each day, until the owner of the database has
+  moved the rows out, made the partition and put them back.
 - `message_threads`, `messages`: between one patient and a clinic's care team.
 - `notifications`: in-app.
 - `message_deliveries`: one row per attempt to send an email or an SMS to a patient, with the

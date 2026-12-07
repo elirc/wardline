@@ -32,6 +32,8 @@ export interface PatientGrant<P extends Permission = Permission> {
   basis: PatientAccessBasis;
   /** The clinic the access applies through. Missing unless the basis is `clinic`. */
   clinicId?: string;
+  /** Every clinic where the patient is registered, in the order they were registered. */
+  clinicIds: readonly string[];
   /**
    * Spread this into the audit entry for whatever is done under the grant. A read by somebody
    * who holds an open break-glass grant carries its ID even when this permission did not need
@@ -129,6 +131,7 @@ export class PatientAccess {
       patientId,
       permission,
       ...decision,
+      clinicIds: facts.clinicIds,
       audit: {
         patientId,
         ...(decision.clinicId && { clinicId: decision.clinicId }),

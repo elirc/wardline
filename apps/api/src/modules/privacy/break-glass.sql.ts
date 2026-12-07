@@ -17,6 +17,7 @@ export interface NewGrant {
   reasonCode: string;
   reasonText: string;
   minutes: number;
+  reviewClinicIds: string[];
 }
 
 // Raw SQL for the same reason as consents.sql.ts: the database's clock says when a grant
@@ -68,13 +69,15 @@ export async function insertGrant(db: Db, grant: NewGrant): Promise<GrantRow> {
   const { clinicGroupId, accountId, patientId, reasonCode, reasonText, minutes } = grant;
   const rows = await db.$queryRaw<GrantRow[]>`
     INSERT INTO break_glass_grants
-      (clinic_group_id, account_id, patient_id, reason_code, reason_text, granted_at, expires_at)
+      (clinic_group_id, account_id, patient_id, reason_code, reason_text, review_clinic_ids,
+       granted_at, expires_at)
     VALUES (
       ${clinicGroupId}::uuid,
       ${accountId}::uuid,
       ${patientId}::uuid,
       ${reasonCode},
       ${reasonText},
+      ${grant.reviewClinicIds}::uuid[],
       date_trunc('milliseconds', ${PRESENT}),
       date_trunc('milliseconds', ${PRESENT}) + make_interval(mins => ${minutes}::int)
     )

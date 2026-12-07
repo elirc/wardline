@@ -46,11 +46,14 @@ export class BreakGlassService {
    * `break-glass.opened`. Pass a transaction: the grant, its audit entry and the event are
    * written together. A second request while a grant is open is refused and names that grant,
    * so that one hour cannot be stretched without a new reason on record.
+   *
+   * `clinicIds` are the clinics where the patient is registered now. The grant keeps them,
+   * because their admins are the ones who review it, also if the patient moves later.
    */
   async open(
     ctx: TenantContext,
     tx: Db,
-    patient: CheckedPatient<'break-glass:open'>,
+    patient: CheckedPatient<'break-glass:open'> & { clinicIds: readonly string[] },
     request: Pick<OpenBreakGlassRequest, 'reasonCode' | 'reasonText'>,
   ): Promise<BreakGlassGrant> {
     const accountId = clinicianOf(ctx);
@@ -74,6 +77,7 @@ export class BreakGlassService {
       reasonCode: request.reasonCode,
       reasonText: request.reasonText,
       minutes: BREAK_GLASS_MINUTES,
+      reviewClinicIds: [...patient.clinicIds],
     });
     await this.audit.record(ctx, tx, {
       action: 'break-glass:open',
@@ -86,6 +90,7 @@ export class BreakGlassService {
       grantId: grant.id,
       patientId,
       accountId,
+      clinicIds: [...patient.clinicIds],
     });
     return toGrant(grant);
   }
