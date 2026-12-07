@@ -73,7 +73,7 @@ export async function buildWorld(t: TestApp) {
     }),
     service: other({
       clinicGroupId: ours.id,
-      actor: { kind: 'service', clientId: 'reports', permissions: ['clinic:read'] },
+      actor: { kind: 'service', clientId: uuid(5), permissions: ['clinic:read'] },
     }),
     farAdmin: await person(theirs, [at(far, 'clinic_admin')]),
     farOperator: other({
