@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ClinicsModule } from '../clinics';
 import { PrivacyModule } from '../privacy';
+import { AuditEventsController } from './audit-events.controller';
 import { BreakGlassController } from './break-glass.controller';
 import { PatientAccess } from './patient-access';
 import { PatientConsentsController } from './patient-consents.controller';
@@ -14,6 +15,7 @@ import { RecordChanges } from './record-changes';
 @Module({
   imports: [ClinicsModule, PrivacyModule],
   controllers: [
+    AuditEventsController,
     BreakGlassController,
     PatientConsentsController,
     PatientRestrictionController,
