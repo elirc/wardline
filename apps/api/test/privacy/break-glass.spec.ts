@@ -263,7 +263,7 @@ describe('break-glass, sharing consent and restricted records', () => {
         app.breakGlassGrant.updateMany({ data: { reasonText: 'Rewritten afterwards' } }),
       ).rejects.toThrow(/permission denied/);
       await expect(app.breakGlassGrant.deleteMany()).rejects.toThrow(/permission denied/);
-      // The review, which arrives with its own route, is the one thing that may be filled in.
+      // The review is the one thing that may be filled in. It has its own route.
       await app.breakGlassGrant.updateMany({ data: { reviewedBy: randomUUID() } });
       expect(await t.prisma.breakGlassGrant.findMany()).toMatchObject([
         { id: grant.id, expiresAt: grant.expiresAt, reasonText: REASON },

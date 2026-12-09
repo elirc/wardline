@@ -48,6 +48,9 @@ const ROUTES: Record<string, Access> = {
   'DELETE /api/v1/patients/:id/care-team/:staffMemberId': 'patient:restrict',
   'GET /api/v1/payers': 'patient.insurance:read',
   'POST /api/v1/break-glass': 'break-glass:open',
+  'GET /api/v1/break-glass': 'break-glass:review',
+  'POST /api/v1/break-glass/:id/review': 'break-glass:review',
+  'GET /api/v1/audit-events': 'audit-event:search',
 
   'GET /api/v1/clinics': 'clinic:read',
   'GET /api/v1/clinics/:id': 'clinic:read',
