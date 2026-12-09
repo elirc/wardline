@@ -1,9 +1,15 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { Controller, Get, HttpCode, Logger, Post } from '@nestjs/common';
 import type { Response } from 'supertest';
+import { PatientsController } from '../../src/modules/patients/patients.controller';
 import { Public, RequirePermission, SignedIn } from '../../src/platform/access';
 import type { TenantContext } from '../../src/platform/context';
-import { callerOf, Limited, PATIENT_SEARCH_LIMIT } from '../../src/platform/rate-limit';
+import {
+  callerOf,
+  Limited,
+  PATIENT_SEARCH_LIMIT,
+  ROUTE_LIMIT,
+} from '../../src/platform/rate-limit';
 import { RedisClient } from '../../src/platform/redis';
 import { startApp, type TestApp } from '../app';
 
@@ -168,6 +174,12 @@ describe('rate limits on every route', () => {
     const answers = await repeat(600, () => get(CLINICS));
     expect(statuses(answers)).toEqual([403]);
     await get(CLINICS).expect(429);
+  });
+
+  it('puts the search limit on the real patient search', () => {
+    // Its behaviour is tested below, on a route that needs no patients.
+    const { search } = PatientsController.prototype;
+    expect(Reflect.getMetadata(ROUTE_LIMIT, search)).toBe(PATIENT_SEARCH_LIMIT);
   });
 
   it('holds patient search to 30 a minute, and leaves the other routes alone', async () => {
