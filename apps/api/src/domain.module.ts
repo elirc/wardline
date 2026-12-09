@@ -4,6 +4,7 @@ import { IdentityModule } from './modules/identity';
 import { NotificationsModule } from './modules/notifications';
 import { PatientsModule } from './modules/patients';
 import { PrivacyModule } from './modules/privacy';
+import { ReportingModule } from './modules/reporting';
 import { SchedulingModule } from './modules/scheduling';
 
 /** Every domain module. The API and the worker both load it. */
@@ -14,6 +15,7 @@ import { SchedulingModule } from './modules/scheduling';
     NotificationsModule,
     PatientsModule,
     PrivacyModule,
+    ReportingModule,
     SchedulingModule,
   ],
 })

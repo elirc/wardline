@@ -43,7 +43,7 @@ const DAY_MS = 86_400_000;
 const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
 
 /** Checks a range of local dates, both included, of at most `days` days. */
-const atMostDays =
+export const atMostDays =
   (days: number) => (range: { from: string; to: string }, issues: z.RefinementCtx) => {
     const length = daysBetween(range.from, range.to) + 1;
     if (length < 1) {
