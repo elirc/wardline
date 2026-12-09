@@ -39,7 +39,7 @@ For the API:
 - Rate limits are counted in Redis, per account, API key or address. Sign-in and patient search
   have lower limits.
 - If Redis is down, ordinary limits are skipped and the failure is logged. Sign-in falls back
-  to the failure count on the account.
+  to the failure count on the account, and patient search to a count in each process.
 - The caller's address is taken from `X-Forwarded-For` only when the request comes from a
   proxy listed in `TRUSTED_PROXIES`. Otherwise it is the address of the connection.
 
