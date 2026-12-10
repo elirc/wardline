@@ -43,6 +43,10 @@ Option 3. Services call `AuditService.record` for every read and write of patien
   is named in `patient_id`, never in `detail`.
 - The application's database role can insert and select audit rows, and cannot change them.
 - The table is partitioned by month, so old months can be archived without a large delete.
+  The worker keeps the partitions three months ahead, and raises an alarm when a row is in
+  the default partition. See [the data model](../data-model.md).
+- The log is read through `GET /audit-events`, about one patient or one account and for at
+  most 92 days. Entries come back with IDs and no names, and each search is an event too.
 
 Break-glass opens one patient to one clinician for 60 minutes, read-only, with a reason. An
 admin is told at once and must review it. The full rules are in the

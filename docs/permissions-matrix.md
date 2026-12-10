@@ -164,7 +164,12 @@ their names in `withheld`.
 | `break-glass:review` | - | - | - | - | clinic | - | - | no |
 | `audit-event:search` | - | - | - | - | clinic | group | - | no |
 
-- System admins see patients in the audit log by ID only.
+- System admins see patients in the audit log by ID only. The search answers with IDs for
+  everyone, and a screen asks the patient routes for a name, which a system admin cannot use.
+- A clinic admin searches about a patient of one of their clinics, and sees everything
+  recorded about that patient. Searching by account, they see what happened at their clinics.
+- A grant is reviewed by an admin of a clinic where the patient was registered when it was
+  opened.
 - Nobody can review their own break-glass grant, whatever roles they hold.
 
 ## Administration and reports
