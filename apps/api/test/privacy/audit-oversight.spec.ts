@@ -154,6 +154,7 @@ describe('oversight: audit search, grant review and audit partitions', () => {
         consentId: null,
         outcome: 'denied',
         requestId: 'seeded',
+        detail: null,
       });
       // System admins see patients by ID only, and so does everybody else here.
       expect(JSON.stringify(body)).not.toMatch(/Lovelace|Countess|1985/);
@@ -201,14 +202,25 @@ describe('oversight: audit search, grant review and audit partitions', () => {
       const nowhere = await entry({ actorAccountId, occurredAt: daysAgo(1), clinicId: null });
       await entry();
       await entry({ actorAccountId, clinicGroupId: w.otherGroup.id, clinicId: null });
+      // What a change did is in `detail`, for the actions that have one.
+      const detail = { change: 'given', role: 'nurse', clinicId: w.north.id };
+      const change = await entry({
+        actorAccountId,
+        occurredAt: daysAgo(4),
+        patientId: null,
+        action: 'staff:manage',
+        resourceType: 'staff-member',
+        detail,
+      });
 
       caller = w.operator();
       const all = await search({ actorId: actorAccountId }).expect(200);
-      expect(idsOf(all.body)).toEqual([nowhere.id, atSouth.id, atNorth.id]);
+      expect(idsOf(all.body)).toEqual([nowhere.id, atSouth.id, atNorth.id, change.id]);
+      expect(all.body.items[3]).toMatchObject({ action: 'staff:manage', patientId: null, detail });
 
       caller = w.staff('clinic_admin');
       const north = await search({ actorId: actorAccountId }).expect(200);
-      expect(idsOf(north.body)).toEqual([atNorth.id]);
+      expect(idsOf(north.body)).toEqual([atNorth.id, change.id]);
       caller = w.staff('clinic_admin', w.south);
       const south = await search({ actorId: actorAccountId }).expect(200);
       expect(idsOf(south.body)).toEqual([atSouth.id]);

@@ -189,6 +189,11 @@ export const auditEvent = z.object({
   consentId: id.nullable(),
   outcome: auditOutcome,
   requestId: z.string().nullable(),
+  /**
+   * Codes and IDs that say what a change did, for the few actions that need it, such as
+   * `{ change: 'given', role: 'nurse', clinicId }` for `staff:manage`. Never free text.
+   */
+  detail: z.record(z.string(), z.string()).nullable(),
 });
 export type AuditEvent = z.infer<typeof auditEvent>;
 

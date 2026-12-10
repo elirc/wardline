@@ -41,6 +41,7 @@ function toEvent(row: AuditRow): AuditEvent {
     consentId: row.consentId,
     outcome: row.outcome,
     requestId: row.requestId,
+    detail: row.detail as Record<string, string> | null,
   };
 }
 
