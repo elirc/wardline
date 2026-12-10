@@ -9,8 +9,11 @@ model ReportClinicDay {
   availableMinutes Int      @map("available_minutes")
   /// Minutes of the appointments that held a place, so of all but the cancelled ones.
   bookedMinutes    Int      @map("booked_minutes")
-  /// Appointments that held a place. The no-show rate is counted against these.
+  /// Appointments that held a place: those that are open, missed or attended.
   appointmentCount Int      @map("appointment_count")
+  /// Still booked or confirmed when the row was built, so without an outcome.
+  openCount        Int      @map("open_count")
+  /// Completed visits. The rest of those who came are checked in and not completed.
   completedCount   Int      @map("completed_count")
   /// Cancelled for good. One that was moved to another time is not counted.
   cancelledCount   Int      @map("cancelled_count")

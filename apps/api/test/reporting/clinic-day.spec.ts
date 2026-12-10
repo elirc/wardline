@@ -1,5 +1,6 @@
 import {
   clinicDays,
+  inPieces,
   rebuiltRange,
   type ClinicFacts,
   type ReportedAppointment,
@@ -73,6 +74,19 @@ describe('the days the job rebuilds', () => {
     expect(rebuiltRange(now, 'Australia/Sydney')).toEqual({ from: '2026-11-03', to: '2026-12-07' });
     expect(clinicDays(rebuiltRange(now, CHICAGO), facts({}))).toHaveLength(35);
   });
+
+  it('reach further back when asked, in pieces of 35 days that leave no day out', () => {
+    const now = new Date('2026-12-08T05:30:00Z');
+    const range = rebuiltRange(now, CHICAGO, 100);
+
+    expect(range).toEqual({ from: '2026-08-29', to: '2026-12-06' });
+    expect(inPieces(range)).toEqual([
+      { from: '2026-08-29', to: '2026-10-02' },
+      { from: '2026-10-03', to: '2026-11-06' },
+      { from: '2026-11-07', to: '2026-12-06' },
+    ]);
+    expect(inPieces(rebuiltRange(now, CHICAGO))).toEqual([rebuiltRange(now, CHICAGO)]);
+  });
 });
 
 describe('available minutes', () => {
@@ -92,6 +106,7 @@ describe('available minutes', () => {
       availableMinutes: 0,
       bookedMinutes: 0,
       appointmentCount: 0,
+      openCount: 0,
       completedCount: 0,
       cancelledCount: 0,
       noShowCount: 0,
@@ -193,9 +208,32 @@ describe('booked minutes and counts', () => {
     expect(day(MONDAY, { appointments })).toMatchObject({
       bookedMinutes: 130,
       appointmentCount: 6,
+      // Booked and confirmed. The one that is checked in came, and is in no count of its own.
+      openCount: 2,
       completedCount: 2,
       noShowCount: 1,
       cancelledCount: 1,
+    });
+  });
+
+  it('count the appointments that nobody closed, apart from those with an outcome', () => {
+    // A day of 40 appointments: 2 no-shows, 8 patients who came, and 30 that the desk left.
+    const minute = (index: number) => `2026-10-05T14:${String(index).padStart(2, '0')}:00Z`;
+    const statuses = [
+      ...Array.from({ length: 2 }, () => 'no_show' as const),
+      ...Array.from({ length: 5 }, () => 'completed' as const),
+      ...Array.from({ length: 3 }, () => 'checked_in' as const),
+      ...Array.from({ length: 20 }, () => 'booked' as const),
+      ...Array.from({ length: 10 }, () => 'confirmed' as const),
+    ];
+    const appointments = statuses.map((status, index) => appointment(minute(index), 1, status));
+
+    expect(day(MONDAY, { appointments })).toMatchObject({
+      appointmentCount: 40,
+      openCount: 30,
+      noShowCount: 2,
+      completedCount: 5,
+      cancelledCount: 0,
     });
   });
 

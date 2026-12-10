@@ -1,5 +1,7 @@
 import { toInstant } from '@wardline/time';
 import { ClinicDaysJob } from '../../src/modules/reporting';
+import { SlotsService } from '../../src/modules/scheduling';
+import { systemContext } from '../../src/platform/context';
 import { startApp, type TenantContext, type TestApp } from '../app';
 import { asStaff, clinicGroup, type World } from '../scheduling/world';
 
@@ -99,10 +101,13 @@ describe('the clinic day report', () => {
         bookedMinutes: 60,
         utilisation: 0.125,
         appointments: 3,
+        attended: 1,
         completed: 1,
         noShows: 1,
+        // The one that is still booked has no outcome, so the rate is one of two.
+        open: 1,
         cancelled: 1,
-        noShowRate: 0.3333,
+        noShowRate: 0.5,
       });
     });
 
@@ -115,8 +120,10 @@ describe('the clinic day report', () => {
         bookedMinutes: 0,
         utilisation: null,
         appointments: 0,
+        attended: 0,
         completed: 0,
         noShows: 0,
+        open: 0,
         cancelled: 0,
         noShowRate: null,
       });
@@ -157,6 +164,7 @@ describe('the clinic day report', () => {
           availableMinutes: 480,
           bookedMinutes: 240,
           appointmentCount: 12,
+          openCount: 0,
           completedCount: 11,
           cancelledCount: 2,
           noShowCount: 1,
@@ -167,11 +175,54 @@ describe('the clinic day report', () => {
       await t.prisma.appointment.update({ where: { id }, data: { status: 'no_show' } });
       expect(await job.rebuild(NOW)).toBe(1);
 
-      expect(await dayOf(w.north)).toMatchObject({ noShows: 1, noShowRate: 1 });
+      expect(await dayOf(w.north)).toMatchObject({ noShows: 1, open: 0, noShowRate: 1 });
       expect(await t.prisma.reportClinicDay.findUnique({ where: { id: old.id } })).toEqual(old);
       // A day later the window has moved on, and 8 September is no longer touched.
       expect(await job.rebuild(new Date(NOW.getTime() + 86_400_000))).toBe(2);
       expect(await rows()).toHaveLength(73);
+    });
+
+    it('leaves appointments that nobody closed out of the rate, and says how many there are', async () => {
+      await appointment('09:00', { status: 'no_show' });
+      await appointment('09:20', { status: 'checked_in' });
+      await appointment('09:40', { status: 'completed' });
+      await appointment('10:00', { status: 'completed' });
+      const left = [
+        await appointment('10:20'),
+        await appointment('10:40', { status: 'confirmed' }),
+      ];
+      await job.rebuild(NOW);
+
+      expect(await dayOf(w.north)).toMatchObject({
+        appointments: 6,
+        attended: 3,
+        completed: 2,
+        noShows: 1,
+        open: 2,
+        noShowRate: 0.25,
+      });
+
+      // The desk catches up a day later, and the next run settles the rate.
+      await t.prisma.appointment.updateMany({
+        where: { id: { in: left.map(({ id }) => id) } },
+        data: { status: 'no_show' },
+      });
+      await job.rebuild(NOW);
+      expect(await dayOf(w.north)).toMatchObject({ noShows: 3, open: 0, noShowRate: 0.5 });
+    });
+
+    it('reaches further back than 35 days when it is told how many', async () => {
+      await appointment('09:00', { startsAt: at('09:00', '2026-07-06'), status: 'completed' });
+
+      expect(await job.rebuild(NOW)).toBe(70);
+      expect(await job.rebuild(NOW, 100)).toBe(130);
+      expect(await job.rebuild(NOW, 100)).toBe(0);
+
+      expect(await rows()).toHaveLength(200);
+      expect(await dayOf(w.north, '2026-07-06')).toMatchObject({
+        availableMinutes: 480,
+        completed: 1,
+      });
     });
 
     it('counts a moved appointment where it went, and not as a cancellation', async () => {
@@ -252,6 +303,70 @@ describe('the clinic day report', () => {
     });
   });
 
+  // The report works out available minutes by the rules of slot search, and may not share
+  // its code. These tests are where the two meet: change a rule on one side only, and they fail.
+  describe('available minutes, beside what slot search offers', () => {
+    /** The minutes of every place that slot search offers on a date, in five-minute slots. */
+    const offered = async (clinic: { id: string }, date: string) => {
+      const five = await t.make.appointmentType(w.group, { minutes: 5 });
+      const { items } = await t.app
+        .get(SlotsService)
+        .search(
+          systemContext(w.group.id, 'test'),
+          { clinicId: clinic.id, typeId: five.id, from: date, to: date },
+          new Date('2026-01-01T00:00:00Z'),
+        );
+      return items.reduce((minutes, slot) => minutes + 5 * slot.placesLeft, 0);
+    };
+
+    it('are the same on a plain day', async () => {
+      await job.rebuild(NOW);
+
+      expect((await dayOf(w.north)).availableMinutes).toBe(480);
+      expect(await offered(w.north, MONDAY)).toBe(480);
+    });
+
+    it('are the same with exceptions, several places and a provider at two clinics', async () => {
+      await t.prisma.staffAssignment.create({
+        data: {
+          clinicGroupId: w.group.id,
+          staffMemberId: w.staff.physician.staffMember.id,
+          clinicId: w.south.id,
+          role: 'physician',
+          startsOn: new Date('2026-01-01'),
+        },
+      });
+      await t.make.availability(w.provider, w.south, { weekday: 1, capacity: 4 });
+      await away(w.provider, w.south, at('09:00', MONDAY, DENVER), at('12:00', MONDAY, DENVER));
+      await away(w.provider, w.north, at('15:00'), at('16:00'), true);
+      await away(w.provider, w.north, at('15:30'), at('16:30'));
+      await job.rebuild(NOW);
+
+      const north = (await dayOf(w.north)).availableMinutes;
+      const south = (await dayOf(w.south)).availableMinutes;
+      expect([north, south]).toEqual([480 - 90, 4 * (480 - 180 - 60)]);
+      expect([await offered(w.north, MONDAY), await offered(w.south, MONDAY)]).toEqual([
+        north,
+        south,
+      ]);
+    });
+
+    it.each([
+      ['skip an hour', '2026-03-08', '2026-03-10', 120],
+      ['repeat an hour', '2026-11-01', '2026-11-03', 180],
+    ])('are the same on the day the clocks %s', async (_, sunday, later, minutes) => {
+      await t.make.availability(w.provider, w.north, {
+        weekday: 7,
+        startsLocal: '01:00',
+        endsLocal: '04:00',
+      });
+      await job.rebuild(at('12:00', later));
+
+      expect((await dayOf(w.north, sunday)).availableMinutes).toBe(minutes);
+      expect(await offered(w.north, sunday)).toBe(minutes);
+    });
+  });
+
   describe('reading it', () => {
     it('lists the days that were built in the range, with totals worked out from the sums', async () => {
       await appointment('09:00', { status: 'no_show' });
@@ -263,7 +378,8 @@ describe('the clinic day report', () => {
       const range = { from: '2026-10-04', to: '2026-10-20' };
       const { body } = await read(w.as.clinic_admin, w.north, range).expect(200);
 
-      expect(body).toMatchObject({ clinicId: w.north.id, timeZone: CHICAGO });
+      // Seventeen days were asked for, and nine of them are in the report.
+      expect(body).toMatchObject({ clinicId: w.north.id, timeZone: CHICAGO, days: 9 });
       // Nothing is built for today or for days to come.
       expect(body.items.map((item: { localDate: string }) => item.localDate)).toEqual([
         '2026-10-04',
@@ -281,8 +397,10 @@ describe('the clinic day report', () => {
         bookedMinutes: 80,
         utilisation: 0.0833,
         appointments: 4,
+        attended: 3,
         completed: 3,
         noShows: 1,
+        open: 0,
         cancelled: 0,
         noShowRate: 0.25,
       });
@@ -291,7 +409,7 @@ describe('the clinic day report', () => {
     it('answers with no days and empty totals before the job has run', async () => {
       const { body } = await read(w.as.clinic_admin, w.north).expect(200);
 
-      expect(body.items).toEqual([]);
+      expect(body).toMatchObject({ days: 0, items: [] });
       expect(body.totals).toMatchObject({
         availableMinutes: 0,
         utilisation: null,

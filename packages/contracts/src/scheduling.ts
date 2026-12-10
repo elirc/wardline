@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { id, instant, localDate, localTime, page, pageQuery } from './common';
+import { atMostDays, id, instant, localDate, localTime, page, pageQuery } from './common';
 
 /**
  * Scheduling, under /api/v1. Moments are ISO strings in UTC. Local dates and times are those
@@ -38,21 +38,6 @@ export const schedulingProblem = {
   /** 422: a no-show cannot be recorded before the appointment starts. */
   notStartedYet: 'not-started-yet',
 } as const;
-
-const DAY_MS = 86_400_000;
-const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
-
-/** Checks a range of local dates, both included, of at most `days` days. */
-export const atMostDays =
-  (days: number) => (range: { from: string; to: string }, issues: z.RefinementCtx) => {
-    const length = daysBetween(range.from, range.to) + 1;
-    if (length < 1) {
-      issues.addIssue({ code: 'custom', path: ['to'], message: 'Ends before it starts' });
-    }
-    if (length > days) {
-      issues.addIssue({ code: 'custom', path: ['to'], message: `Ask for at most ${days} days` });
-    }
-  };
 
 // Providers
 

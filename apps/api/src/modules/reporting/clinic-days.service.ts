@@ -13,6 +13,7 @@ interface Sums {
   availableMinutes: number;
   bookedMinutes: number;
   appointmentCount: number;
+  openCount: number;
   completedCount: number;
   cancelledCount: number;
   noShowCount: number;
@@ -22,6 +23,7 @@ const NOTHING: Sums = {
   availableMinutes: 0,
   bookedMinutes: 0,
   appointmentCount: 0,
+  openCount: 0,
   completedCount: 0,
   cancelledCount: 0,
   noShowCount: 0,
@@ -32,16 +34,21 @@ const rate = (part: number, whole: number) =>
   whole === 0 ? null : Math.round((part / whole) * 10_000) / 10_000;
 
 function toNumbers(sums: Sums): ClinicDayNumbers {
+  // Whoever is neither open nor missed came: checked in, and perhaps completed since.
+  const attended = sums.appointmentCount - sums.openCount - sums.noShowCount;
   return {
     availableMinutes: sums.availableMinutes,
     bookedMinutes: sums.bookedMinutes,
     utilisation: rate(sums.bookedMinutes, sums.availableMinutes),
     appointments: sums.appointmentCount,
+    attended,
     completed: sums.completedCount,
     noShows: sums.noShowCount,
+    open: sums.openCount,
     cancelled: sums.cancelledCount,
-    // Cancelled appointments are not in the count below, so they are left out of the rate.
-    noShowRate: rate(sums.noShowCount, sums.appointmentCount),
+    // Only appointments with an outcome: a cancelled one held no place, and for an open one
+    // nobody has said yet whether the patient came.
+    noShowRate: rate(sums.noShowCount, sums.noShowCount + attended),
   };
 }
 
@@ -86,6 +93,7 @@ export class ClinicDaysService {
         availableMinutes: sum.availableMinutes + row.availableMinutes,
         bookedMinutes: sum.bookedMinutes + row.bookedMinutes,
         appointmentCount: sum.appointmentCount + row.appointmentCount,
+        openCount: sum.openCount + row.openCount,
         completedCount: sum.completedCount + row.completedCount,
         cancelledCount: sum.cancelledCount + row.cancelledCount,
         noShowCount: sum.noShowCount + row.noShowCount,
@@ -95,6 +103,7 @@ export class ClinicDaysService {
     return {
       clinicId,
       timeZone,
+      days: rows.length,
       items: rows.map((row) => ({
         localDate: row.localDate.toISOString().slice(0, 10),
         ...toNumbers(row),

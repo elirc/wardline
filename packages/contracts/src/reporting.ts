@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { id, localDate } from './common';
-import { atMostDays } from './scheduling';
+import { atMostDays, id, localDate } from './common';
 
 /**
  * Reports, under /api/v1. They hold counts and totals, never anything about one patient. Dates
@@ -30,11 +29,22 @@ export const clinicDayNumbers = z.object({
   utilisation: z.number().min(0).nullable(),
   /** Appointments that held a place. */
   appointments: count,
+  /** The patient came: checked in, and perhaps completed since. */
+  attended: count,
+  /** Of those who came, the visits that were completed. */
   completed: count,
   noShows: count,
+  /**
+   * Still booked or confirmed after the day: nobody has said whether the patient came. They
+   * are in neither half of the no-show rate, which settles as the desk closes them.
+   */
+  open: count,
   /** Cancelled for good. An appointment that was moved to another time is not one of these. */
   cancelled: count,
-  /** No-shows over the appointments that held a place, so not the cancelled. Null without any. */
+  /**
+   * No-shows over the appointments with an outcome: no-shows and those who came. Cancelled
+   * and open ones are left out. Null when no appointment has an outcome.
+   */
   noShowRate: z.number().min(0).max(1).nullable(),
 });
 export type ClinicDayNumbers = z.infer<typeof clinicDayNumbers>;
@@ -45,6 +55,11 @@ export type ClinicDay = z.infer<typeof clinicDay>;
 export const clinicDaysReport = z.object({
   clinicId: id,
   timeZone: z.string(),
+  /**
+   * How many days of the range the report has. Fewer than were asked for means that the
+   * totals do not cover the whole range.
+   */
+  days: count,
   /**
    * By date. A day is here once the nightly job has built it, which it does for days that are
    * over at the clinic. The job rebuilds the last 35 of them, and older ones stay as they were.

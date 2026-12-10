@@ -11,7 +11,7 @@ import {
   type LocalTime,
 } from '@wardline/time';
 
-/** How many days the job rebuilds for each clinic. Older rows stay as they were. */
+/** How many days the job rebuilds for each clinic every hour. Older rows stay as they were. */
 export const REBUILT_DAYS = 35;
 
 const GRID_MINUTES = 5;
@@ -69,18 +69,29 @@ export interface DayNumbers {
   availableMinutes: number;
   bookedMinutes: number;
   appointmentCount: number;
+  openCount: number;
   completedCount: number;
   cancelledCount: number;
   noShowCount: number;
 }
 
 /**
- * The dates the job rebuilds: the last 35 that are over at the clinic. Today is left out,
- * because half a day would read as a quiet one.
+ * The last days that are over at the clinic, 35 of them unless told otherwise. Today is left
+ * out, because half a day would read as a quiet one.
  */
-export function rebuiltRange(now: Date, zone: string): DateRange {
+export function rebuiltRange(now: Date, zone: string, days = REBUILT_DAYS): DateRange {
   const today = localDateAt(now, zone);
-  return { from: addDays(today, -REBUILT_DAYS), to: addDays(today, -1) };
+  return { from: addDays(today, -days), to: addDays(today, -1) };
+}
+
+/** The range in pieces of at most 35 days, oldest first, so that a year is not one transaction. */
+export function inPieces({ from, to }: DateRange): DateRange[] {
+  const pieces: DateRange[] = [];
+  for (let start = from; start <= to; start = addDays(start, REBUILT_DAYS)) {
+    const end = addDays(start, REBUILT_DAYS - 1);
+    pieces.push({ from: start, to: end < to ? end : to });
+  }
+  return pieces;
 }
 
 const minutesOf = (time: LocalTime) =>
@@ -142,6 +153,7 @@ const covers = (periods: readonly RolePeriod[] | undefined, date: LocalDate) =>
  * and the provider is a physician or a nurse at the clinic, less the time the provider is
  * away, and times its places. Booked minutes are those of every appointment that holds a
  * place, cut at the day's two midnights. The counts go to the day an appointment starts on.
+ * One that is neither open, completed nor missed is checked in: the patient came.
  */
 function clinicDay(date: LocalDate, facts: ClinicFacts): DayNumbers {
   const { zone } = facts;
@@ -165,7 +177,13 @@ function clinicDay(date: LocalDate, facts: ClinicFacts): DayNumbers {
   }
 
   let bookedMs = 0;
-  const counts = { appointmentCount: 0, completedCount: 0, cancelledCount: 0, noShowCount: 0 };
+  const counts = {
+    appointmentCount: 0,
+    openCount: 0,
+    completedCount: 0,
+    cancelledCount: 0,
+    noShowCount: 0,
+  };
   for (const appointment of facts.appointments) {
     const { status, startsAt } = appointment;
     if (status !== 'cancelled') bookedMs += covered(day, [appointment]);
@@ -176,6 +194,9 @@ function clinicDay(date: LocalDate, facts: ClinicFacts): DayNumbers {
       continue;
     }
     counts.appointmentCount += 1;
+    // Nobody has said yet whether the patient came. After the day, only a check-in or a
+    // no-show can follow, so the outcome is missing and the row will be built again.
+    if (status === 'booked' || status === 'confirmed') counts.openCount += 1;
     if (status === 'completed') counts.completedCount += 1;
     if (status === 'no_show') counts.noShowCount += 1;
   }

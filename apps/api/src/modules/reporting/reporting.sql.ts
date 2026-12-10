@@ -25,26 +25,28 @@ export function saveClinicDays(
   return tx.$executeRaw`
     INSERT INTO report_clinic_days AS kept (
       clinic_group_id, clinic_id, local_date, available_minutes, booked_minutes,
-      appointment_count, completed_count, cancelled_count, no_show_count
+      appointment_count, open_count, completed_count, cancelled_count, no_show_count
     )
     SELECT ${clinicGroupId}::uuid, ${clinicId}::uuid, day."localDate",
            day."availableMinutes", day."bookedMinutes", day."appointmentCount",
-           day."completedCount", day."cancelledCount", day."noShowCount"
+           day."openCount", day."completedCount", day."cancelledCount", day."noShowCount"
     FROM jsonb_to_recordset(${JSON.stringify(days)}::jsonb) AS day(
       "localDate" date, "availableMinutes" integer, "bookedMinutes" integer,
-      "appointmentCount" integer, "completedCount" integer, "cancelledCount" integer,
-      "noShowCount" integer
+      "appointmentCount" integer, "openCount" integer, "completedCount" integer,
+      "cancelledCount" integer, "noShowCount" integer
     )
     ON CONFLICT (clinic_group_id, clinic_id, local_date) DO UPDATE SET
       available_minutes = EXCLUDED.available_minutes,
       booked_minutes = EXCLUDED.booked_minutes,
       appointment_count = EXCLUDED.appointment_count,
+      open_count = EXCLUDED.open_count,
       completed_count = EXCLUDED.completed_count,
       cancelled_count = EXCLUDED.cancelled_count,
       no_show_count = EXCLUDED.no_show_count
-    WHERE (kept.available_minutes, kept.booked_minutes, kept.appointment_count,
+    WHERE (kept.available_minutes, kept.booked_minutes, kept.appointment_count, kept.open_count,
            kept.completed_count, kept.cancelled_count, kept.no_show_count)
       IS DISTINCT FROM
           (EXCLUDED.available_minutes, EXCLUDED.booked_minutes, EXCLUDED.appointment_count,
-           EXCLUDED.completed_count, EXCLUDED.cancelled_count, EXCLUDED.no_show_count)`;
+           EXCLUDED.open_count, EXCLUDED.completed_count, EXCLUDED.cancelled_count,
+           EXCLUDED.no_show_count)`;
 }

@@ -6,6 +6,21 @@ export const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:M
 export const instant = z.iso.datetime();
 export const cents = z.number().int().safe();
 
+const DAY_MS = 86_400_000;
+const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
+
+/** Checks a range of local dates, both included, of at most `days` days. */
+export const atMostDays =
+  (days: number) => (range: { from: string; to: string }, issues: z.RefinementCtx) => {
+    const length = daysBetween(range.from, range.to) + 1;
+    if (length < 1) {
+      issues.addIssue({ code: 'custom', path: ['to'], message: 'Ends before it starts' });
+    }
+    if (length > days) {
+      issues.addIssue({ code: 'custom', path: ['to'], message: `Ask for at most ${days} days` });
+    }
+  };
+
 /** Lists use cursors, so rows added while someone is paging do not shift the pages. */
 export const pageQuery = z.object({
   cursor: z.string().max(200).optional(),

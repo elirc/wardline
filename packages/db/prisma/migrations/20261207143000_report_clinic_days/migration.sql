@@ -12,6 +12,7 @@ CREATE TABLE "report_clinic_days" (
     "available_minutes" INTEGER NOT NULL,
     "booked_minutes" INTEGER NOT NULL,
     "appointment_count" INTEGER NOT NULL,
+    "open_count" INTEGER NOT NULL,
     "completed_count" INTEGER NOT NULL,
     "cancelled_count" INTEGER NOT NULL,
     "no_show_count" INTEGER NOT NULL,
@@ -28,10 +29,11 @@ ALTER TABLE "report_clinic_days" ADD CONSTRAINT "report_clinic_days_clinic_group
 -- Everything below is written by hand, because the Prisma schema cannot express it.
 
 -- Rates are worked out from these numbers when the report is read. None of them can be
--- negative, and nobody completes or misses an appointment that held no place.
+-- negative. Every appointment that held a place is open, missed or attended, and the
+-- attended ones are what is left of the count, some of them completed.
 ALTER TABLE "report_clinic_days"
   ADD CONSTRAINT "report_clinic_days_minutes" CHECK ("available_minutes" >= 0 AND "booked_minutes" >= 0),
   ADD CONSTRAINT "report_clinic_days_counts" CHECK (
-    "completed_count" >= 0 AND "cancelled_count" >= 0 AND "no_show_count" >= 0
-    AND "completed_count" + "no_show_count" <= "appointment_count"
+    "open_count" >= 0 AND "completed_count" >= 0 AND "cancelled_count" >= 0 AND "no_show_count" >= 0
+    AND "open_count" + "completed_count" + "no_show_count" <= "appointment_count"
   );

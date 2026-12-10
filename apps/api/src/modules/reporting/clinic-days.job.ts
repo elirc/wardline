@@ -6,7 +6,9 @@ import { Database } from '../../platform/database';
 import { Scheduled } from '../../platform/events';
 import {
   clinicDays,
+  inPieces,
   rebuiltRange,
+  REBUILT_DAYS,
   type ClinicFacts,
   type DateRange,
   type RolePeriod,
@@ -60,8 +62,11 @@ export class ClinicDaysJob {
    * Rebuilds the last 35 days of every clinic of every group, and returns how many rows it
    * added or changed. Safe to repeat and to run twice at once. A clinic that fails is logged
    * and does not stop the others. The run then fails as a whole, and the next one tries again.
+   *
+   * With more `days` it reaches further back: once after the full seed, or after the worker
+   * was down for longer than 35 days. Those days are built in pieces of 35.
    */
-  async rebuild(now = new Date()): Promise<number> {
+  async rebuild(now = new Date(), days = REBUILT_DAYS): Promise<number> {
     const clinics = await this.db.unscoped.clinic.findMany({
       select: { id: true, clinicGroupId: true, timeZone: true },
       orderBy: { id: 'asc' },
@@ -70,7 +75,9 @@ export class ClinicDaysJob {
     let failed = 0;
     for (const clinic of clinics) {
       try {
-        changed += await this.rebuildClinic(clinic, now);
+        for (const piece of inPieces(rebuiltRange(now, clinic.timeZone, days))) {
+          changed += await this.rebuildClinic(clinic, piece);
+        }
       } catch (error) {
         failed += 1;
         this.logger.error({ msg: 'clinic days not rebuilt', clinicId: clinic.id, err: error });
@@ -80,13 +87,12 @@ export class ClinicDaysJob {
     return changed;
   }
 
-  private rebuildClinic(clinic: ClinicToBuild, now: Date): Promise<number> {
-    const { id, clinicGroupId, timeZone } = clinic;
+  private rebuildClinic(clinic: ClinicToBuild, range: DateRange): Promise<number> {
+    const { id, clinicGroupId } = clinic;
     return this.db.transaction(systemContext(clinicGroupId, JOB), async (tx) => {
       // The scheduler starts one run at a time, and starts a second when it takes a worker for
       // dead. That one waits here, and then reads what is true after the first has finished.
       await lockClinicDays(tx, clinicGroupId, id);
-      const range = rebuiltRange(now, timeZone);
       const facts = await this.factsOf(tx, clinic, range);
       return saveClinicDays(tx, clinicGroupId, id, clinicDays(range, facts));
     });
@@ -154,13 +160,16 @@ export class ClinicDaysJob {
     // before the range can still reach into its first day.
     const appointments = await tx.appointment.findMany({
       where: { clinicId, startsAt: { gt: new Date(start.getTime() - DAY_MS), lt: end } },
-      select: {
-        startsAt: true,
-        endsAt: true,
-        status: true,
-        rescheduledTo: { select: { id: true } },
-      },
+      select: { id: true, startsAt: true, endsAt: true, status: true },
     });
+    // A move cancels the old row, and the new one points back at it. Only a cancelled row can
+    // have been moved, so only those are looked up.
+    const cancelled = appointments.filter(({ status }) => status === 'cancelled');
+    const replacements = await tx.appointment.findMany({
+      where: { rescheduledFromId: { in: cancelled.map(({ id }) => id) } },
+      select: { rescheduledFromId: true },
+    });
+    const moved = new Set(replacements.map(({ rescheduledFromId }) => rescheduledFromId));
 
     return {
       zone,
@@ -183,9 +192,9 @@ export class ClinicDaysJob {
         (exception) => exception.providerId,
         ({ startsAt, endsAt }): Span => ({ startsAt, endsAt }),
       ),
-      appointments: appointments.map(({ rescheduledTo, ...appointment }) => ({
+      appointments: appointments.map(({ id, ...appointment }) => ({
         ...appointment,
-        moved: rescheduledTo !== null,
+        moved: moved.has(id),
       })),
     };
   }
