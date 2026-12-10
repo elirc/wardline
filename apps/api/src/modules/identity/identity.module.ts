@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { Authenticator } from '../../platform/access';
 import { CallerAuthenticator } from './callers';
+import { IdentityCleanUp } from './clean-up';
 import { IdentityMessages } from './identity.messages';
 import { IdentityService } from './identity.service';
 import { PasswordResetController } from './password-resets.controller';
@@ -17,6 +18,7 @@ import { SignInService } from './sign-in.service';
 @Module({
   controllers: [PasswordResetController, ServiceClientController, SessionController],
   providers: [
+    IdentityCleanUp,
     IdentityMessages,
     IdentityService,
     PasswordResetService,

@@ -12,7 +12,7 @@ import { hashToken, newToken } from './secrets';
 const MINUTE = 60_000;
 /** ADR 7. Shared computers are the reason staff get the shorter one. */
 const IDLE_MS = { staff: 15 * MINUTE, operator: 15 * MINUTE, patient: 30 * MINUTE };
-const LIFETIME_MS = 12 * 60 * MINUTE;
+export const SESSION_LIFETIME_MS = 12 * 60 * MINUTE;
 /** `last_seen_at` is written at most this often, so a busy screen is not a write per request. */
 const TOUCH_MS = MINUTE;
 
@@ -53,7 +53,7 @@ export class SessionService {
         clinicGroupId,
         accountId: account.id,
         tokenHash: hashToken(token),
-        expiresAt: new Date(Date.now() + LIFETIME_MS),
+        expiresAt: new Date(Date.now() + SESSION_LIFETIME_MS),
       },
     });
     return { token, sessionId: id };
