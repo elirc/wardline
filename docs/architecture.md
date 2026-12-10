@@ -157,6 +157,20 @@ sequenceDiagram
 The physician waits only for the first step. If billing is down, the visit still closes and
 the charges appear when the queue drains.
 
+## Scheduled jobs
+
+A method marked `@Scheduled(name, interval)` runs in the worker, on one worker process at a
+time. A slow run delays the next and never overlaps it. A failed run waits for the next one,
+and a run that died halfway starts again, so every job must be safe to repeat.
+
+| Job | Every | Does |
+| --- | --- | --- |
+| `identity.clean-up` | 24 hours | Deletes sessions and reset links that have run out, and clears old sign-in codes. See [Deleting](data-model.md#deleting) |
+
+A job that deletes works in batches of one short statement, and skips rows that a request
+has locked. There is no quiet hour across the clinics' time zones, so a job has to be
+harmless at any time of day.
+
 ## Time
 
 - Moments are stored as `timestamptz` in UTC.

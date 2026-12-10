@@ -36,6 +36,18 @@ a new row.
 | Contacts, insurance policies, availability, appointment types, waitlist entries | Soft delete with `deleted_at`. Normal queries skip these rows |
 | Sessions, password resets, idempotency keys | Really deleted by a nightly job after they expire |
 
+The nightly job, in detail:
+
+| Row | When it goes | What stays |
+| --- | --- | --- |
+| `sessions` | After `expires_at`, 12 hours from sign-in | A session that was signed out or went idle stays until that same end |
+| `password_resets` | After `expires_at`, used or not | A used link that has not reached its end |
+| Sign-in codes in `mfa_factors` | The code's hash is cleared 12 hours after the code ran out | The row, which an account keeps for good. A code that ran out more recently, because its sign-in may still be open |
+| `idempotency_keys` | With the table, when it arrives | |
+
+Keys of service clients are never deleted, also when they are revoked or past their end. A
+refused request with an old key must still be traced to its client.
+
 ## Identity and clinics
 
 ```mermaid
