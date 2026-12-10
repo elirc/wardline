@@ -169,7 +169,8 @@ their names in `withheld`.
 - A clinic admin searches about a patient of one of their clinics, and sees everything
   recorded about that patient. Searching by account, they see what happened at their clinics.
 - A grant is reviewed by an admin of a clinic where the patient was registered when it was
-  opened.
+  opened. If nobody has reviewed it after three days, it is overdue, and any clinic admin of
+  the clinic group may review it. That covers a clinic whose only admin opened the grant.
 - Nobody can review their own break-glass grant, whatever roles they hold.
 
 ## Administration and reports

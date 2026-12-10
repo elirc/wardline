@@ -362,6 +362,7 @@ describe('oversight: audit search, grant review and audit partitions', () => {
             accountId: accountOf(nurse),
             reasonCode: 'emergency',
             reasonText: REASON,
+            overdue: false,
             grantedAt: expect.any(String),
             expiresAt: expect.any(String),
             reviewedBy: null,
@@ -488,6 +489,64 @@ describe('oversight: audit search, grant review and audit partitions', () => {
       await review(grantId).expect(200);
     });
 
+    it('opens an overdue grant to every clinic admin of the group, and still not to its clinician', async () => {
+      // A nurse at North who is the only admin of South, where Byron is registered.
+      const nurse = w.staff('nurse');
+      const lone: TenantContext =
+        nurse.actor.kind === 'staff'
+          ? {
+              ...nurse,
+              actor: {
+                ...nurse.actor,
+                clinicRoles: [
+                  ...nurse.actor.clinicRoles,
+                  { clinicId: w.south.id, role: 'clinic_admin' },
+                ],
+              },
+            }
+          : nurse;
+      const grantId = await openGrant(lone);
+      const fresh = await openGrant(w.staff('physician'));
+      const northAdmin = w.staff('clinic_admin');
+      const idsFor = async (as: TenantContext, status: string) => {
+        caller = as;
+        const { body } = await list({ status }).expect(200);
+        return body.items.map((item: { id: string; overdue: boolean }) => [item.id, item.overdue]);
+      };
+
+      // For three days it belongs to the admins of South, and she is the only one.
+      expect(await idsFor(northAdmin, 'all')).toEqual([]);
+      await review(grantId).expect(403);
+      expect(await idsFor(lone, 'overdue')).toEqual([]);
+
+      const granted = new Date(Date.now() - 3 * DAY_MS - 60_000);
+      await t.prisma.breakGlassGrant.update({
+        where: { id: grantId },
+        data: { grantedAt: granted, expiresAt: new Date(granted.getTime() + 3_600_000) },
+      });
+      expect(await idsFor(lone, 'overdue')).toEqual([[grantId, true]]);
+      expect(await idsFor(lone, 'pending')).toEqual([
+        [fresh, false],
+        [grantId, true],
+      ]);
+      expect(await idsFor(northAdmin, 'pending')).toEqual([[grantId, true]]);
+      expect(await idsFor(northAdmin, 'overdue')).toEqual([[grantId, true]]);
+      // Never another clinic group, and never somebody without the role.
+      expect(await idsFor({ ...northAdmin, clinicGroupId: w.otherGroup.id }, 'all')).toEqual([]);
+      caller = w.staff('nurse');
+      await list().expect(403);
+
+      caller = lone;
+      await review(grantId).expect(403);
+      caller = northAdmin;
+      await review(fresh).expect(403);
+      const { body } = await review(grantId).expect(200);
+      expect(body).toMatchObject({ reviewedBy: accountOf(northAdmin), overdue: false });
+      // Whoever reviewed it keeps seeing it.
+      expect(await idsFor(northAdmin, 'reviewed')).toEqual([[grantId, false]]);
+      expect(await idsFor(northAdmin, 'pending')).toEqual([]);
+    });
+
     it('asks for a note when the access was not justified', async () => {
       const grantId = await openGrant();
       caller = southAdmin();
@@ -545,6 +604,12 @@ describe('oversight: audit search, grant review and audit partitions', () => {
           where: { id: grantId },
           data: { reviewedBy: accountOf(admin), reviewedAt: new Date(), reviewOutcome },
         });
+      // Not by the account that opened it, whichever code asks.
+      const opener = (await t.prisma.breakGlassGrant.findUniqueOrThrow({ where: { id: grantId } }))
+        .accountId;
+      await expect(
+        app.breakGlassGrant.updateMany({ where: { id: grantId }, data: { reviewedBy: opener } }),
+      ).rejects.toThrow();
       await write('justified');
       await expect(write('unjustified')).rejects.toThrow();
       // The clinics that review a grant are set when it is opened, and stay.
@@ -644,6 +709,19 @@ describe('oversight: audit search, grant review and audit partitions', () => {
       await expect(job.run()).rejects.toThrow(
         'audit-default-partition: 1 rows in the default partition, 0 months without a partition',
       );
+    });
+
+    it('lets two sessions make the same partitions at once', async () => {
+      await drop(months[1]!.name, months[2]!.name, months[3]!.name);
+      const app = t.app.get(Database).unscoped;
+      const call = () => app.$queryRaw`SELECT blocked_months FROM ensure_next_audit_partitions()`;
+      const answers = await Promise.all([call(), call(), call(), job.run()]);
+      expect(answers.slice(0, 3)).toEqual([
+        [{ blocked_months: 0 }],
+        [{ blocked_months: 0 }],
+        [{ blocked_months: 0 }],
+      ]);
+      expect(await existing()).toEqual([true, true, true, true]);
     });
 
     it('gives the application the one function, and no other way to make a table', async () => {

@@ -99,6 +99,12 @@ export type BreakGlassAlreadyOpenProblem = z.infer<typeof breakGlassAlreadyOpenP
 
 // GET /break-glass and POST /break-glass/:id/review
 
+/**
+ * How long the admins of the patient's clinics have a grant to themselves. After that it is
+ * overdue, and any clinic admin of the clinic group may review it.
+ */
+export const BREAK_GLASS_REVIEW_DAYS = 3;
+
 export const breakGlassReviewOutcome = z.enum(['justified', 'unjustified']);
 export type BreakGlassReviewOutcome = z.infer<typeof breakGlassReviewOutcome>;
 
@@ -107,6 +113,8 @@ export const breakGlassGrantForReview = breakGlassGrant.extend({
   /** The clinician who opened it. */
   accountId: id,
   reasonText: z.string(),
+  /** Not reviewed within `BREAK_GLASS_REVIEW_DAYS`. Every clinic admin of the group sees it. */
+  overdue: z.boolean(),
   reviewedBy: id.nullable(),
   reviewedAt: instant.nullable(),
   reviewOutcome: breakGlassReviewOutcome.nullable(),
@@ -115,8 +123,11 @@ export const breakGlassGrantForReview = breakGlassGrant.extend({
 export type BreakGlassGrantForReview = z.infer<typeof breakGlassGrantForReview>;
 
 export const breakGlassListQuery = z.object({
-  /** `pending` grants wait for a review. Newest first in every case. */
-  status: z.enum(['pending', 'reviewed', 'all']).default('pending'),
+  /**
+   * `pending` grants wait for a review, and `overdue` ones have waited too long. Newest first
+   * in every case.
+   */
+  status: z.enum(['pending', 'overdue', 'reviewed', 'all']).default('pending'),
   ...pageQuery.shape,
 });
 export type BreakGlassListQuery = z.infer<typeof breakGlassListQuery>;

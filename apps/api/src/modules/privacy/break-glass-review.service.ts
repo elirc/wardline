@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  BreakGlassGrantForReview,
-  BreakGlassListQuery,
-  Page,
-  ReviewBreakGlassRequest,
+import {
+  BREAK_GLASS_REVIEW_DAYS,
+  type BreakGlassGrantForReview,
+  type BreakGlassListQuery,
+  type Page,
+  type ReviewBreakGlassRequest,
 } from '@wardline/contracts';
 import type { BreakGlassGrant as GrantRow, Prisma } from '@wardline/db';
 import { grantFor } from '@wardline/permissions';
@@ -15,14 +16,19 @@ import { Database } from '../../platform/database';
 import { conflict, forbidden, notFound, ProblemError } from '../../platform/problem';
 
 const uuid = z.uuid();
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-function toReview(row: GrantRow): BreakGlassGrantForReview {
+/** Grants opened before this moment and not reviewed yet are overdue. */
+const overdueLine = () => new Date(Date.now() - BREAK_GLASS_REVIEW_DAYS * DAY_MS);
+
+function toReview(row: GrantRow, overdueBefore: Date): BreakGlassGrantForReview {
   return {
     id: row.id,
     patientId: row.patientId,
     accountId: row.accountId,
     reasonCode: row.reasonCode as BreakGlassGrantForReview['reasonCode'],
     reasonText: row.reasonText,
+    overdue: row.reviewedBy === null && row.grantedAt < overdueBefore,
     grantedAt: row.grantedAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
     reviewedBy: row.reviewedBy,
@@ -36,6 +42,10 @@ function toReview(row: GrantRow): BreakGlassGrantForReview {
  * The review of break-glass grants by the admins of the patient's clinics
  * (docs/permissions-matrix.md, break-glass, rule 5). A grant keeps the patient's clinics from
  * the moment it was opened, so nothing here asks about the patient.
+ *
+ * A grant that nobody reviewed within `BREAK_GLASS_REVIEW_DAYS` is overdue, and then every
+ * clinic admin of the clinic group sees it and may review it. That is for the clinic whose
+ * only admin opened the grant, or is away: without it such a grant would wait for ever.
  */
 @Injectable()
 export class BreakGlassReviewService {
@@ -54,10 +64,12 @@ export class BreakGlassReviewService {
     if (before !== undefined && !uuid.safeParse(before).success) {
       throw new ProblemError(400, 'invalid-cursor');
     }
+    const overdueBefore = overdueLine();
     const where: Prisma.BreakGlassGrantWhereInput = {
       clinicGroupId: ctx.clinicGroupId,
-      ...this.withinReachOf(ctx),
+      ...this.withinReachOf(ctx, overdueBefore),
       ...(status === 'pending' && { reviewedBy: null }),
+      ...(status === 'overdue' && { reviewedBy: null, grantedAt: { lt: overdueBefore } }),
       ...(status === 'reviewed' && { reviewedBy: { not: null } }),
       ...(before && { id: { lt: before } }),
     };
@@ -73,7 +85,7 @@ export class BreakGlassReviewService {
       resourceType: 'break-glass-grant',
       resourceIds: items.map((row) => row.id),
     });
-    return { items: items.map(toReview), nextCursor };
+    return { items: items.map((row) => toReview(row, overdueBefore)), nextCursor };
   }
 
   /**
@@ -90,7 +102,7 @@ export class BreakGlassReviewService {
       const reviewer = actor.kind === 'staff' ? actor.accountId : null;
       const grant = await tx.breakGlassGrant.findFirst({ where: { id: grantId, clinicGroupId } });
       const mine = await tx.breakGlassGrant.count({
-        where: { id: grantId, clinicGroupId, ...this.withinReachOf(ctx) },
+        where: { id: grantId, clinicGroupId, ...this.withinReachOf(ctx, overdueLine()) },
       });
       const entry = {
         action: 'break-glass:review',
@@ -129,15 +141,30 @@ export class BreakGlassReviewService {
       const reviewed = await tx.breakGlassGrant.findFirstOrThrow({
         where: { id: grantId, clinicGroupId },
       });
-      return toReview(reviewed);
+      return toReview(reviewed, overdueLine());
     });
   }
 
-  /** Grants of patients at a clinic where the caller is an admin. */
-  private withinReachOf({ actor }: TenantContext): Prisma.BreakGlassGrantWhereInput {
+  /**
+   * Grants of patients at a clinic where the caller is an admin, grants that are overdue, and
+   * the ones the caller reviewed, which they keep seeing afterwards.
+   */
+  private withinReachOf(
+    { actor }: TenantContext,
+    overdueBefore: Date,
+  ): Prisma.BreakGlassGrantWhereInput {
     const subject = subjectOf(actor);
     const reach = subject && grantFor(subject, 'break-glass:review');
     if (reach?.group) return {};
-    return { reviewClinicIds: { hasSome: [...(reach?.clinicIds ?? [])] } };
+    const clinicIds = [...(reach?.clinicIds ?? [])];
+    // Nobody without the role at some clinic gets the overdue ones either.
+    if (clinicIds.length === 0 || actor.kind !== 'staff') return { OR: [] };
+    return {
+      OR: [
+        { reviewClinicIds: { hasSome: clinicIds } },
+        { reviewedBy: null, grantedAt: { lt: overdueBefore } },
+        { reviewedBy: actor.accountId },
+      ],
+    };
   }
 }

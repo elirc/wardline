@@ -19,13 +19,18 @@ CREATE INDEX "break_glass_grants_clinic_group_id_id_idx" ON "break_glass_grants"
 -- of a grant. `review_clinic_ids` is set when the grant is made and is not among them.
 GRANT UPDATE ("reviewed_at", "review_note") ON "break_glass_grants" TO "wardline_app";
 
--- A review is written once. Whoever comes second, or wants to change a finding, is refused
--- by the table and not only by the service.
+-- A review is written once, and never by the clinician who opened the grant. Whoever comes
+-- second, wants to change a finding, or reviews their own access is refused by the table and
+-- not only by the service.
 CREATE FUNCTION "break_glass_review_once"() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 BEGIN
   IF OLD."reviewed_by" IS NOT NULL THEN
     RAISE EXCEPTION 'break-glass grant % has been reviewed', OLD."id"
+      USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  IF NEW."reviewed_by" = OLD."account_id" THEN
+    RAISE EXCEPTION 'break-glass grant % cannot be reviewed by the account that opened it', OLD."id"
       USING ERRCODE = 'integrity_constraint_violation';
   END IF;
   RETURN NEW;
@@ -47,6 +52,7 @@ CREATE TRIGGER "break_glass_grants_review_once" BEFORE UPDATE ON "break_glass_gr
 -- the default partition cannot get one: PostgreSQL refuses, because those rows would belong
 -- to the new partition. Such a month is counted in `blocked_months` and the others are still
 -- made. `stray_rows` is the number of rows in the default partition, which should be none.
+-- Two sessions may call this at once: the second waits, finds the month made, and goes on.
 --
 -- Months are cut in UTC whatever the time zone of the session, as in ensure_audit_partitions.
 CREATE FUNCTION "ensure_next_audit_partitions"()
@@ -71,8 +77,12 @@ BEGIN
         month_start AT TIME ZONE 'UTC',
         (month_start + INTERVAL '1 month') AT TIME ZONE 'UTC'
       );
-    EXCEPTION WHEN check_violation THEN
-      blocked_months := blocked_months + 1;
+    EXCEPTION
+      WHEN check_violation THEN
+        blocked_months := blocked_months + 1;
+      WHEN duplicate_table THEN
+        -- Another session made it between the look above and here. Nothing is wrong.
+        NULL;
     END;
   END LOOP;
   SELECT pg_catalog.count(*) INTO stray_rows FROM audit.audit_events_default;

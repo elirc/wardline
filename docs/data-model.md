@@ -239,9 +239,10 @@ A patient's balance is always summed from statements and payments, never stored.
   `expires_at`, `review_clinic_ids`, `reviewed_by`, `reviewed_at`, `review_outcome`,
   `review_note`. A grant is open until `expires_at`, by the database's clock, and a check
   keeps that within 60 minutes of `granted_at`. `review_clinic_ids` are the patient's clinics
-  when the grant was opened, and their admins review it. The application's database role can
-  add grants and fill in the four review columns, once: a trigger refuses a second review. It
-  cannot change the rest or delete a row.
+  when the grant was opened, and their admins review it, or any clinic admin of the group once
+  it is three days old. The application's database role can add grants and fill in the four
+  review columns, once: a trigger refuses a second review, and one by the account that opened
+  the grant. It cannot change the rest or delete a row.
 - `audit_events`: who, role, clinic, patient, `action`, `resource_type`, `resource_id`,
   `field_groups`, `break_glass_grant_id`, `consent_id`, `outcome`, `request_id`,
   `occurred_at`, `detail`. It holds the names of fields and never their values. A read that
