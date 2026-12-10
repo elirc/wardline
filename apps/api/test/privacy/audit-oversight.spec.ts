@@ -245,11 +245,13 @@ describe('oversight: audit search, grant review and audit partitions', () => {
       const seen: string[] = [];
       let cursor: string | null = null;
       do {
-        const query = { patientId: w.lovelace.id, to, limit: 2, ...(cursor && { cursor }) };
-        const { body } = await search(query).expect(200);
-        expect(body.items.length).toBeLessThanOrEqual(2);
-        seen.push(...idsOf(body));
-        cursor = body.nextCursor;
+        const query: Record<string, string | number> = { patientId: w.lovelace.id, to, limit: 2 };
+        if (cursor) query.cursor = cursor;
+        const answer = await search(query).expect(200);
+        const page = answer.body as { items: { id: string }[]; nextCursor: string | null };
+        expect(page.items.length).toBeLessThanOrEqual(2);
+        seen.push(...idsOf(page));
+        cursor = page.nextCursor;
       } while (cursor);
       expect(seen).toEqual(expected);
 
