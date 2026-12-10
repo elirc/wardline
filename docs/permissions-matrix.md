@@ -198,6 +198,8 @@ their names in `withheld`.
   person signs in with is shown only to those who hold `staff:manage` over them.
 - Operations reports are clinic utilisation and no-show rates. Reports contain counts and
   totals, never patient names.
+- A report is read for one clinic at a time. It holds no patient data, so reading it is not
+  written to the audit log. A refusal is.
 
 ## Break-glass
 

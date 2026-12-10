@@ -260,8 +260,25 @@ A patient's balance is always summed from statements and payments, never stored.
 ## Reporting
 
 `report_clinic_days` has one row per clinic and local date: available and booked minutes, and
-counts of completed, cancelled and missed appointments. A nightly job rebuilds the last 35
-days. Claims ageing is queried live from `claims`.
+counts of completed, cancelled and missed appointments and of all that held a place. Rates are
+not stored. They are worked out when the report is read, so a range of days divides its sums.
+
+- **Available minutes** are what the providers offered, by the rules of slot search
+  ([ADR 5](adr/0005-booking-and-time.md)): a weekly block on the dates it is valid for and the
+  provider is a physician or a nurse at the clinic, less the time they were away from that
+  clinic, times the places of the block. An hour that the clocks skip is not offered, and a
+  repeated hour is offered once.
+- **Booked minutes** are those of every appointment at the clinic that held a place, a no-show
+  included. **Utilisation** is booked over available minutes, and is empty for a day without
+  hours.
+- **The no-show rate** is no-shows over the appointments that held a place, so cancelled ones
+  are left out. An appointment that was moved is counted at its new time, and not as a
+  cancellation.
+
+A job rebuilds the last 35 days that are over at each clinic, every hour. A repeat leaves the
+rows as they are. The numbers of those days follow the tables as they are now: a no-show that
+is recorded a week late is counted, and so is a change of hours that reaches back. Older rows
+are never touched again. Claims ageing is queried live from `claims`.
 
 ## Main queries and their indexes
 
