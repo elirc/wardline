@@ -123,7 +123,9 @@ export class AuditSearchService {
         // Written out, although the client of a request adds it too: `db` may belong to a job.
         clinicGroupId: ctx.clinicGroupId,
         ...subject,
-        occurredAt: { gte: since, lt: until },
+        // The cursor's moment is a bound the index can use, so a deep page starts where the
+        // page before it ended. The `OR` only sorts out the entries of that same millisecond.
+        occurredAt: { gte: since, lt: until, ...(beforeMoment && { lte: beforeMoment }) },
         ...(outcome && { outcome }),
         ...(beforeMoment && {
           OR: [
