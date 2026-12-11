@@ -14,6 +14,18 @@ export async function zoneOf(db: Db, clinicId: string): Promise<string> {
   return clinic.timeZone;
 }
 
+/**
+ * The IANA time zones of these clinics, or of every clinic in the group, in the order of
+ * their IDs. Unknown clinics are left out.
+ */
+export function zonesOf(db: Db, clinicIds?: readonly string[]) {
+  return db.clinic.findMany({
+    where: clinicIds && { id: { in: [...clinicIds] } },
+    select: { id: true, timeZone: true },
+    orderBy: { id: 'asc' },
+  });
+}
+
 /** What a claim carries of the policy it is sent to. */
 export interface Cover {
   policyId: string;
