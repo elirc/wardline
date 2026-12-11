@@ -113,3 +113,4 @@ one. Gaps in the numbering are normal.
 | D83 | A timestamp more than five minutes in the future is refused too | A signed webhook with such a time could be replayed for longer than the five minutes we promise |
 | D84 | A refused webhook gets 403, not 401 | 401 tells a person to sign in, and a partner has nothing to sign in to |
 | D85 | The inbox logs a processor's error without its message | The message can quote the partner's body, which holds patient data |
+| D145 | After 90 days a partner delivery loses its body even if it was never processed, and the clean-up scans the table without an index of its own | A failed delivery that nobody repaired in three months is not going to be, and its body is still patient data. The partner can send it again. The scan runs once a night over rows that are mostly empty already; an index on the age of bodies would be paid for on every delivery |

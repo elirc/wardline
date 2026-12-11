@@ -259,7 +259,8 @@ A patient's balance is always summed from statements and payments, never stored.
   group, and is written with `processed_at`. Only the inbox reads this table.
   The body holds patient data, so it does not stay: the nightly clean-up empties it 30 days
   after the delivery was processed, and 90 days after it arrived in any case. The row itself
-  stays, because the repeat check needs it.
+  stays, because the repeat check needs it. A delivery that failed and lost its body can no
+  longer be tried again, and the partner has to send it anew.
 - `partner_connections`: per group, base address and the name of the secret to use.
 - `feature_flags`: `key`, `enabled`, one row per clinic group and flag.
 - `idempotency_keys`: per account, with the stored response.

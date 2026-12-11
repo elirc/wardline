@@ -233,6 +233,11 @@ neither starts if two classes claim one partner or a class lacks a method.
 | `'later'` | It refers to nothing we know yet. The answer to a request can overtake our own record of it | Tries again, like after a failure |
 | `'ignore'` | It is not for us and never will be: a test ping, a kind of message we do not handle, a body that does not fit the schema | Closes the delivery as `ignored`, with no retry and no error |
 
+Once a day the worker also empties the bodies of old deliveries, in the job
+`webhook-inbox.clean-up`: 30 days after a delivery was processed or ignored, and 90 days
+after it arrived in any case. The row stays, so a repeat is still recognised. It works in
+batches of one short statement and skips rows that the worker has locked.
+
 What the inbox promises, and what it leaves to the processor:
 
 - **Which group.** A partner does not know our clinic groups, and must not choose one. The
