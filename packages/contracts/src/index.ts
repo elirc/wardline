@@ -5,3 +5,4 @@ export * from './patients';
 export * from './scheduling';
 export * from './privacy';
 export * from './visits';
+export * from './claims-ageing';

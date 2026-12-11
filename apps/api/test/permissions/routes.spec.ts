@@ -79,6 +79,8 @@ const ROUTES: Record<string, Access> = {
   'GET /api/v1/visits/:id': 'visit:read',
   'POST /api/v1/visits/:id/complete': 'visit:complete',
   'GET /api/v1/patients/:id/visits': 'visit:read',
+
+  'GET /api/v1/reports/claims-ageing': 'report.claims-ageing:read',
   // Whoever may read an appointment may ask whether it has a visit (see "Visits and notes").
   'GET /api/v1/appointments/:id/visit': 'appointment:read',
 };
