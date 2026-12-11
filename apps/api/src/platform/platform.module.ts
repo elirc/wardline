@@ -15,6 +15,7 @@ import { OriginGuard } from './origin';
 import { RateLimiter } from './rate-limit';
 import { RedisClient } from './redis';
 import { WebhookInbox, WebhookRegistry } from './webhooks';
+import { WebhookBodyCleanUp } from './webhooks.clean-up';
 import { WebhooksController } from './webhooks.controller';
 
 const environment = { provide: ENV, useFactory: () => loadEnv() };
@@ -40,6 +41,7 @@ class EnvironmentModule {}
     Outbox,
     RateLimiter,
     RedisClient,
+    WebhookBodyCleanUp,
     WebhookInbox,
     WebhookRegistry,
     // Guards run in this order.
