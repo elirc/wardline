@@ -326,7 +326,10 @@ export type ScheduledAppointment = z.infer<typeof scheduledAppointment>;
 
 export const MAX_SCHEDULE_DAYS = 7;
 
-/** GET /appointments, for the day and week views. Dates are the clinic's. */
+/**
+ * GET /api/v1/appointments, for the day and week views. Dates are the clinic's. Deprecated:
+ * version 2 follows below, and this shape must not change any more.
+ */
 export const scheduleQuery = z
   .object({ clinicId: id, providerId: id.optional(), from: localDate, to: localDate })
   .superRefine(atMostDays(MAX_SCHEDULE_DAYS));
@@ -346,6 +349,43 @@ export const appointment = scheduledAppointment.extend({
   cancelledReason: z.string().nullable(),
 });
 export type Appointment = z.infer<typeof appointment>;
+
+/**
+ * GET /api/v2/appointments. Asks like version 1 and adds the page. What differs in the answer:
+ * pages with a cursor, the clinic and the provider as small objects with their names, and
+ * times on the clinic's clocks with their offset. docs/api-versions.md says why.
+ */
+export const scheduleQueryV2 = z
+  .object({
+    clinicId: id,
+    providerId: id.optional(),
+    from: localDate,
+    to: localDate,
+    ...pageQuery.shape,
+  })
+  .superRefine(atMostDays(MAX_SCHEDULE_DAYS));
+export type ScheduleQueryV2 = z.infer<typeof scheduleQueryV2>;
+
+/** A moment as the clinic's clocks show it, with the offset: `2026-12-14T09:00:00-06:00`. */
+export const clinicTime = z.iso.datetime({ offset: true });
+
+/** Like version 1, it never carries notes or the reason for a cancellation. */
+export const scheduledAppointmentV2 = z.object({
+  id,
+  clinic: z.object({ id, name: z.string(), timeZone: z.string() }),
+  provider: z.object({ id, name: z.string() }),
+  type: z.object({ id, name: z.string(), minutes: z.number().int() }),
+  patient: z.object({ id, name: z.string(), recordNumber: z.string() }),
+  startsAt: clinicTime,
+  endsAt: clinicTime,
+  status: appointmentStatus,
+  version: z.number().int(),
+});
+export type ScheduledAppointmentV2 = z.infer<typeof scheduledAppointmentV2>;
+
+/** Ordered by start, like version 1, and cancelled appointments are included. */
+export const scheduleV2 = page(scheduledAppointmentV2);
+export type ScheduleV2 = z.infer<typeof scheduleV2>;
 
 /** GET /patients/:id/appointments, newest first. */
 export const patientAppointmentsQuery = pageQuery;

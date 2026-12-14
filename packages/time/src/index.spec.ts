@@ -1,5 +1,6 @@
 import {
   addDays,
+  clinicTimeAt,
   dayBounds,
   isTimeZone,
   localDateAt,
@@ -40,6 +41,19 @@ describe('clinic time', () => {
     const evening = new Date('2026-10-06T01:15:00Z');
     expect(localDateAt(evening, CHICAGO)).toBe('2026-10-05');
     expect(localTimeAt(evening, CHICAGO)).toBe('20:15');
+  });
+
+  it('writes a moment as the clinic sees it, with the offset of that day', () => {
+    expect(clinicTimeAt(new Date('2026-10-06T01:15:00Z'), CHICAGO)).toBe(
+      '2026-10-05T20:15:00-05:00',
+    );
+    expect(clinicTimeAt(new Date('2026-12-14T15:00:00Z'), CHICAGO)).toBe(
+      '2026-12-14T09:00:00-06:00',
+    );
+    expect(clinicTimeAt(new Date('2026-07-01T08:30:00Z'), LISBON)).toBe(
+      '2026-07-01T09:30:00+01:00',
+    );
+    expect(clinicTimeAt(new Date('2026-12-14T15:00:00Z'), 'UTC')).toBe('2026-12-14T15:00:00+00:00');
   });
 
   it('gives a clinic day its real length', () => {

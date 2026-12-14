@@ -53,6 +53,12 @@ export function localDateAt(instant: Date, zone: string): LocalDate {
   return DateTime.fromJSDate(instant, { zone }).toFormat('yyyy-MM-dd');
 }
 
+/** The moment as the clinic's clocks show it, with their offset: `2026-12-14T09:00:00-06:00`. */
+export function clinicTimeAt(instant: Date, zone: string): string {
+  zoneOf(zone);
+  return DateTime.fromJSDate(instant, { zone }).toFormat("yyyy-MM-dd'T'HH:mm:ssZZ");
+}
+
 /** The wall-clock time at the clinic at this moment. */
 export function localTimeAt(instant: Date, zone: string): LocalTime {
   zoneOf(zone);
