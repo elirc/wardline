@@ -241,6 +241,14 @@ erDiagram
   added, and the application's database role cannot change or delete them.
 
 The application's database role cannot delete a service code, a charge or a claim.
+
+**Claims ageing** is what was billed on open claims, by clinic and payer, in four buckets:
+0 to 30, 31 to 60, 61 to 90 and more than 90 days. The age of a claim is the number of days
+since `submitted_at`, on the calendar of its clinic. A claim is open while it is `submitted`
+or `accepted`, and while it is `rejected` and no correction of it has left the draft. Drafts
+have no date and are not counted, and neither are paid and denied claims. A correction counts
+from its own submission. Nothing is stored for the report: it is one query, and the index of
+the worklist leads it to the open claims.
 - `statements`: `issued_at`, `due_on`, `total_cents`, `status`.
 - `payments`: `amount_cents` (negative for a refund), `method`, `status`, `idempotency_key`.
 

@@ -155,6 +155,11 @@ their names in `withheld`.
 | `payment:take` | - | - | clinic | clinic | - | - | own | no |
 | `payment:refund` | - | - | - | clinic | - | - | - | no |
 
+- Claims ageing (`report.claims-ageing:read`, under Administration and reports) is read for
+  one clinic, or for every clinic where the reader holds the permission. It shows totals by
+  payer and names no claim and no patient, so reading it is not written to the audit log. A
+  refusal is.
+
 ## Messages, privacy and audit
 
 | Permission | PHY | NUR | FD | BIL | CA | SA | PAT | Break-glass |
