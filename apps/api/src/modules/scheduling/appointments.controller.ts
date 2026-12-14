@@ -1,10 +1,11 @@
-import { Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Controller, Get, HttpCode, Post, Version } from '@nestjs/common';
 import {
   bookAppointment,
   cancelAppointment,
   patientAppointmentsQuery,
   rescheduleAppointment,
   scheduleQuery,
+  scheduleQueryV2,
   type Appointment,
   type BookAppointment,
   type CancelAppointment,
@@ -13,23 +14,44 @@ import {
   type RescheduleAppointment,
   type Schedule,
   type ScheduleQuery,
+  type ScheduleQueryV2,
+  type ScheduleV2,
 } from '@wardline/contracts';
 import { Ctx, RequirePermission } from '../../platform/access';
 import type { TenantContext } from '../../platform/context';
 import { IdempotencyKey, IdParam, ZodBody, ZodQuery } from '../../platform/validation';
+import { Deprecated, type Retirement } from '../../platform/versions';
 import { AppointmentsService } from './appointments.service';
+
+/** Version 1 of `GET /appointments` gave way to version 2 in Sprint 6 (D196). */
+export const SCHEDULE_V1: Retirement = {
+  since: '2026-12-15T00:00:00Z',
+  sunset: '2027-03-31T23:59:59Z',
+};
 
 @Controller('appointments')
 export class AppointmentsController {
   constructor(private readonly appointments: AppointmentsService) {}
 
+  /** Version 1. Its shape is frozen: a change belongs in version 2, or in a version 3. */
   @RequirePermission('appointment:read')
+  @Deprecated(SCHEDULE_V1)
   @Get()
   schedule(
     @Ctx() ctx: TenantContext,
     @ZodQuery(scheduleQuery) query: ScheduleQuery,
   ): Promise<Schedule> {
     return this.appointments.schedule(ctx, query);
+  }
+
+  @RequirePermission('appointment:read')
+  @Version('2')
+  @Get()
+  scheduleV2(
+    @Ctx() ctx: TenantContext,
+    @ZodQuery(scheduleQueryV2) query: ScheduleQueryV2,
+  ): Promise<ScheduleV2> {
+    return this.appointments.scheduleV2(ctx, query);
   }
 
   @RequirePermission('appointment:read')

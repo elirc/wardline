@@ -65,6 +65,7 @@ const ROUTES: Record<string, Access> = {
   'GET /api/v1/slots': 'availability:read',
 
   'GET /api/v1/appointments': 'appointment:read',
+  'GET /api/v2/appointments': 'appointment:read',
   'GET /api/v1/appointments/:id': 'appointment:read',
   'GET /api/v1/patients/:id/appointments': 'appointment:read',
   'POST /api/v1/appointments': 'appointment:book',
@@ -122,8 +123,10 @@ function declaredRoutes(t: TestApp): Record<string, Access | 'nothing'> {
       const handler = prototype[name];
       if (!Reflect.hasMetadata(PATH_METADATA, handler)) continue;
       const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as number];
+      // A route is version 1 unless it says otherwise (`defaultVersion` in platform/http.ts).
+      const version = String(Reflect.getMetadata(VERSION_METADATA, handler) ?? '1');
       const path = join(
-        neutral ? '' : 'api/v1',
+        neutral ? '' : `api/v${version}`,
         controller,
         String(Reflect.getMetadata(PATH_METADATA, handler)),
       );

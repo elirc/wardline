@@ -11,6 +11,8 @@ import {
   type RescheduleAppointment,
   type Schedule,
   type ScheduleQuery,
+  type ScheduleQueryV2,
+  type ScheduleV2,
 } from '@wardline/contracts';
 import type { Db } from '@wardline/db';
 import type { EventType } from '@wardline/events';
@@ -26,10 +28,13 @@ import { conflict, forbidden, notFound, ProblemError, unprocessable } from '../.
 import { grantOf, reaches } from './access';
 import {
   APPOINTMENT_PARTS,
+  SCHEDULE_PARTS,
   toAppointment,
   toEvent,
   toScheduled,
+  toScheduledV2,
   type AppointmentRow,
+  type ScheduleRow,
 } from './appointment-views';
 import { bookableAt, Directory } from './directory';
 import { lockAppointment, lockIdempotencyKey, type LockedAppointment } from './scheduling.sql';
@@ -303,8 +308,31 @@ export class AppointmentsService {
     return { ...appointment, timeZone: clinic.timeZone };
   }
 
-  /** A clinic's appointments on some days, for the day and week views. Staff only. */
+  /** A clinic's appointments on some days, as version 1 of the route shows them. Staff only. */
   async schedule(ctx: TenantContext, query: ScheduleQuery): Promise<Schedule> {
+    const { timeZone, rows } = await this.scheduled(ctx, query);
+    return { timeZone, items: rows.map(toScheduled) };
+  }
+
+  /** The same appointments in pages, as version 2 of the route shows them. */
+  async scheduleV2(ctx: TenantContext, query: ScheduleQueryV2): Promise<ScheduleV2> {
+    const { rows, nextCursor } = await this.scheduled(ctx, query, query);
+    const staff = [...new Set(rows.map((row) => row.provider.staffMemberId))];
+    const names = await this.directory.namesOf(ctx, this.db.for(ctx), staff);
+    const nameOf = (row: ScheduleRow) => names.get(row.provider.staffMemberId) ?? '';
+    return { nextCursor, items: rows.map((row) => toScheduledV2(row, nameOf(row))) };
+  }
+
+  /**
+   * What both versions of `GET /appointments` read. Who may ask, what is found and what the
+   * audit log says are decided here and nowhere else, so the versions cannot differ in them.
+   * A version adds only its shape. Without a page, the answer is everything in the range.
+   */
+  private async scheduled(
+    ctx: TenantContext,
+    query: ScheduleQuery,
+    page?: PageQuery,
+  ): Promise<{ timeZone: string; rows: ScheduleRow[]; nextCursor: string | null }> {
     const { clinicId, providerId, from, to } = query;
     const db = this.db.for(ctx);
     // A patient holds this permission for their own appointments, which is not a clinic's day.
@@ -317,24 +345,35 @@ export class AppointmentsService {
       });
       throw forbidden();
     }
+    const after = page?.cursor ? lastOfPage(page.cursor) : null;
     const timeZone = await this.directory.zoneOf(ctx, db, clinicId);
-    const rows = await db.appointment.findMany({
+    const found = await db.appointment.findMany({
       where: {
         clinicId,
         providerId,
         startsAt: { gte: dayBounds(from, timeZone).start, lt: dayBounds(to, timeZone).end },
+        ...(after && {
+          OR: [
+            { startsAt: { gt: after.startsAt } },
+            { startsAt: after.startsAt, id: { gt: after.id } },
+          ],
+        }),
       },
-      include: APPOINTMENT_PARTS,
+      include: SCHEDULE_PARTS,
       orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+      take: page && page.limit + 1,
     });
-    // One entry for the list, with the patients whose names it showed (ADR 4).
+    const { items: rows, nextCursor } = page
+      ? toPage(found, page.limit, (row) => [row.startsAt.toISOString(), row.id])
+      : { items: found, nextCursor: null };
+    // One entry for what is shown, with the patients whose names it showed (ADR 4).
     await this.audit.recordAlways(ctx, db, {
       action: 'appointment:read',
       resourceType: 'patient',
       resourceIds: [...new Set(rows.map((row) => row.patientId))],
       clinicId,
     });
-    return { timeZone, items: rows.map(toScheduled) };
+    return { timeZone, rows, nextCursor };
   }
 
   /**
