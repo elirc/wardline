@@ -102,6 +102,16 @@ enum AppointmentStatus {
   @@map("appointment_status")
 }
 
+/// Where an appointment came from. `moved` is the row that a move made.
+enum AppointmentSource {
+  staff
+  portal
+  waitlist
+  moved
+
+  @@map("appointment_source")
+}
+
 /// A booked time. Rows are written only by SlotReservations, after reserveSlot. See ADR 5.
 model Appointment {
   id                String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
@@ -113,6 +123,8 @@ model Appointment {
   startsAt          DateTime          @map("starts_at") @db.Timestamptz(3)
   endsAt            DateTime          @map("ends_at") @db.Timestamptz(3)
   status            AppointmentStatus @default(booked)
+  /// No default: whoever writes the row says it. `moved` exactly when it replaced another row.
+  source            AppointmentSource
   /// The appointment this one replaced when it was moved. One appointment is moved once.
   rescheduledFromId String?           @map("rescheduled_from_id") @db.Uuid
   /// Set exactly when the status is cancelled. The database checks it.
@@ -139,5 +151,7 @@ model Appointment {
   // A clinic's day. The index for a provider's overlapping bookings leaves out cancelled rows,
   // which this file cannot say, so it is in the migration.
   @@index([clinicGroupId, clinicId, startsAt])
+  // The same day, for one source.
+  @@index([clinicGroupId, clinicId, source, startsAt])
   @@map("appointments")
 }

@@ -101,10 +101,12 @@ erDiagram
   weekly hours say.
 - `appointment_types`: `name`, `minutes`, `patient_bookable`, `version`. One list per clinic
   group. Names are unique among the types that are not deleted, whatever the case.
-- `appointments`: `starts_at`, `ends_at`, `status`, `rescheduled_from_id`, `cancelled_reason`,
-  `booked_by_account_id`, `idempotency_key`, `version`. None is longer than a day. A reason is
-  set exactly when the status is cancelled. A move makes a new row that points at the old one,
-  and one appointment is moved once. The key is unique per account, so a repeated booking
+- `appointments`: `starts_at`, `ends_at`, `status`, `source`, `rescheduled_from_id`,
+  `cancelled_reason`, `booked_by_account_id`, `idempotency_key`, `version`. None is longer than
+  a day. A reason is set exactly when the status is cancelled. A move makes a new row that
+  points at the old one, and one appointment is moved once. `source` says where the row came
+  from: `staff`, `portal`, `waitlist` or `moved`. It is `moved` exactly on the rows that
+  point at an older one, and the older row keeps its own. The key is unique per account, so a repeated booking
   request finds the row it made. Rows are written only after `reserveSlot`
   ([ADR 5](adr/0005-booking-and-time.md)).
 - `waitlist_offers`: the slot, `expires_at`, `status`.
@@ -270,6 +272,7 @@ These indexes support the busiest screens. The schema has the rest.
 | Query | Index |
 | --- | --- |
 | A clinic's day | `appointments (clinic_group_id, clinic_id, starts_at)` |
+| A clinic's day from one source | `appointments (clinic_group_id, clinic_id, source, starts_at)` |
 | A provider's overlapping bookings | `appointments (clinic_group_id, provider_id, starts_at)` where not cancelled |
 | Patient by name | Trigram index on the lower-cased full name |
 | Patient by date of birth | `patients (clinic_group_id, date_of_birth)` |

@@ -157,7 +157,13 @@ export class AppointmentsService {
         { providerId, clinicId, startsAt, endsAt },
         now,
       );
-      const row = await this.slots.fill(ctx, tx, slot, { patientId, typeId, idempotencyKey: key });
+      const row = await this.slots.fill(ctx, tx, slot, {
+        patientId,
+        typeId,
+        // By who is signed in. A request cannot say where it came from.
+        source: ctx.actor.kind === 'patient' ? 'portal' : 'staff',
+        idempotencyKey: key,
+      });
       await this.audit.record(ctx, tx, {
         action: 'appointment:book',
         resourceType: 'appointment',

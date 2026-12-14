@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { schedulingProblem } from '@wardline/contracts';
-import type { Db } from '@wardline/db';
+import type { AppointmentSource, Db } from '@wardline/db';
 import { localDateAt, slotsInBlock, weekdayOf } from '@wardline/time';
 import type { TenantContext } from '../../platform/context';
 import { Database } from '../../platform/database';
@@ -41,6 +41,8 @@ export interface SlotRequest {
 export interface NewBooking {
   patientId: string;
   typeId: string;
+  /** Where the booking came from. A move is not a booking, and `fill` marks it by itself. */
+  source: Exclude<AppointmentSource, 'moved'>;
   idempotencyKey?: string;
 }
 
@@ -230,6 +232,8 @@ export class SlotReservations {
         providerId: slot.providerId,
         startsAt: slot.startsAt,
         endsAt: slot.endsAt,
+        // The two go together, and the database checks that they do.
+        source: booking?.source ?? 'moved',
         rescheduledFromId: moving?.id ?? null,
         bookedByAccountId: accountOf(ctx),
         idempotencyKey: booking?.idempotencyKey ?? null,

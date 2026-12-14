@@ -213,6 +213,7 @@ export function factories(prisma: PrismaClient) {
           | 'startsAt'
           | 'endsAt'
           | 'status'
+          | 'source'
           | 'cancelledReason'
           | 'rescheduledFromId'
           | 'bookedByAccountId'
@@ -232,6 +233,8 @@ export function factories(prisma: PrismaClient) {
           endsAt: new Date(startsAt.getTime() + of.type.minutes * 60_000),
           // The database wants a reason on every cancelled row, and on no other.
           cancelledReason: data.status === 'cancelled' ? 'Cancelled in a test' : null,
+          // And `moved` on every row that replaced another, and on no other.
+          source: data.rescheduledFromId ? 'moved' : 'staff',
           ...data,
           startsAt,
         },
