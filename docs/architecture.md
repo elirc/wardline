@@ -174,7 +174,8 @@ API stores each delivery once, answers 202 and processes it in the worker. See
 
 ## API conventions
 
-- Paths start with `/api/v1`. Breaking changes go to a new version of that route.
+- Paths start with `/api/v1`. Breaking changes go to a new version of that route, and the old
+  one says when it will go. See [versions of the API](api-versions.md).
 - Lists use cursors, not page numbers.
 - Errors follow RFC 9457 (`application/problem+json`) with a stable `code`.
 - Creating a payment or an appointment needs an `Idempotency-Key` header.
