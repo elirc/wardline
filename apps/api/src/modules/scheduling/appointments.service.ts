@@ -311,7 +311,7 @@ export class AppointmentsService {
 
   /** A clinic's appointments on some days, for the day and week views. Staff only. */
   async schedule(ctx: TenantContext, query: ScheduleQuery): Promise<Schedule> {
-    const { clinicId, providerId, from, to } = query;
+    const { clinicId, providerId, source, from, to } = query;
     const db = this.db.for(ctx);
     // A patient holds this permission for their own appointments, which is not a clinic's day.
     if (!reaches(grantOf(ctx, 'appointment:read'), clinicId)) {
@@ -328,6 +328,7 @@ export class AppointmentsService {
       where: {
         clinicId,
         providerId,
+        source,
         startsAt: { gte: dayBounds(from, timeZone).start, lt: dayBounds(to, timeZone).end },
       },
       include: APPOINTMENT_PARTS,

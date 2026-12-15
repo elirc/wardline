@@ -64,12 +64,15 @@ describe('rescheduling, confirming and no-shows', () => {
         localTime: '14:00',
         // It was confirmed for the old time, not for this one.
         status: 'booked',
+        source: 'moved',
         version: 1,
       });
       expect(body.id).not.toBe(old.id);
       expect(await row(old.id)).toMatchObject({
         status: 'cancelled',
         cancelledReason: 'Moved to another time',
+        // The old row goes on saying how the patient first came to be booked.
+        source: 'staff',
         version: 3,
         startsAt: new Date(w.at('09:00')),
       });
@@ -175,13 +178,26 @@ describe('rescheduling, confirming and no-shows', () => {
       const own = await book('09:00');
       const stranger = asThePatient(await t.make.patient(w.group, [w.north]));
       await move(stranger, own.id, to('14:00')).expect(403);
-      await move(w.as.patient, own.id, to('14:00')).expect(201);
+      const moved = await move(w.as.patient, own.id, to('14:00')).expect(201);
+      // Whoever moves it: the source of the first booking stays on the first row.
+      expect(moved.body.source).toBe('moved');
 
       const inPerson = await t.make.appointmentType(w.group, { patientBookable: false });
       const other = await book('10:00', { typeId: inPerson.id });
       const refused = await move(w.as.patient, other.id, to('15:00'));
       expect(refused.status).toBe(422);
       expect(refused.body.code).toBe('not-bookable-online');
+    });
+
+    it('cannot be claimed by a row that replaced nothing, nor left out by one that did', async () => {
+      const old = await started();
+      const of = { patient: w.patient, clinic: w.north, provider: w.provider, type: w.type };
+      await expect(t.make.appointment(of, { source: 'moved' })).rejects.toThrow(
+        /appointments_moved_source/,
+      );
+      await expect(
+        t.make.appointment(of, { rescheduledFromId: old.id, source: 'portal' }),
+      ).rejects.toThrow(/appointments_moved_source/);
     });
 
     it('refuses a record that became inactive, which can still be cancelled', async () => {

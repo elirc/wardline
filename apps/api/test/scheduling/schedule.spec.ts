@@ -58,6 +58,7 @@ describe('reading appointments', () => {
           localDate: w.monday,
           localTime: '09:00',
           status: 'cancelled',
+          source: 'staff',
           version: 1,
         },
         expect.objectContaining({ id: later.id, localTime: '11:00', status: 'booked' }),
@@ -84,6 +85,37 @@ describe('reading appointments', () => {
         .get(day({ providerId: nurse.id }))
         .expect(200);
       expect(idsOf(filtered.body)).toEqual([withNurse.id]);
+    });
+
+    it('keeps to one source when asked, and to the clinic and the day as before', async () => {
+      const atTheDesk = await appointment('09:00');
+      const online = await appointment('10:00', { source: 'portal' });
+      const offered = await appointment('11:00', { source: 'waitlist' });
+      const moved = await appointment('12:00', { rescheduledFromId: atTheDesk.id });
+      await appointment('09:00', { source: 'portal' }, { clinic: w.south });
+      await appointment('09:00', {
+        source: 'portal',
+        startsAt: new Date(w.at('09:00', addDays(w.monday, 1))),
+      });
+
+      const from = async (source: string) =>
+        idsOf((await as(w.as.front_desk).get(day({ source })).expect(200)).body);
+      expect(await from('staff')).toEqual([atTheDesk.id]);
+      expect(await from('portal')).toEqual([online.id]);
+      expect(await from('waitlist')).toEqual([offered.id]);
+      expect(await from('moved')).toEqual([moved.id]);
+      const all = await as(w.as.front_desk).get(day()).expect(200);
+      expect(all.body.items.map((item: { source: string }) => item.source)).toEqual([
+        'staff',
+        'portal',
+        'waitlist',
+        'moved',
+      ]);
+    });
+
+    it('refuses a source it does not know', async () => {
+      const response = await as(w.as.front_desk).get(day({ source: 'phone' }));
+      expect(response.status).toBe(400);
     });
 
     it('writes one audit entry for the list, with the patients on it', async () => {

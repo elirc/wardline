@@ -32,6 +32,7 @@ export function toScheduled(row: AppointmentRow): ScheduledAppointment {
     localDate: localDateAt(row.startsAt, timeZone),
     localTime: localTimeAt(row.startsAt, timeZone),
     status: row.status,
+    source: row.source,
     version: row.version,
   };
 }

@@ -306,6 +306,14 @@ export const appointmentStatus = z.enum([
 ]);
 export type AppointmentStatus = z.infer<typeof appointmentStatus>;
 
+/**
+ * Where an appointment came from: booked by staff, by the patient in the portal, offered from
+ * the waitlist, or made by moving another appointment. The server decides it and no request
+ * can name it.
+ */
+export const appointmentSource = z.enum(['staff', 'portal', 'waitlist', 'moved']);
+export type AppointmentSource = z.infer<typeof appointmentSource>;
+
 /** What the schedule shows. It never carries notes or the reason for a cancellation. */
 export const scheduledAppointment = z.object({
   id,
@@ -320,6 +328,7 @@ export const scheduledAppointment = z.object({
   localDate,
   localTime,
   status: appointmentStatus,
+  source: appointmentSource,
   version: z.number().int(),
 });
 export type ScheduledAppointment = z.infer<typeof scheduledAppointment>;
@@ -328,7 +337,14 @@ export const MAX_SCHEDULE_DAYS = 7;
 
 /** GET /appointments, for the day and week views. Dates are the clinic's. */
 export const scheduleQuery = z
-  .object({ clinicId: id, providerId: id.optional(), from: localDate, to: localDate })
+  .object({
+    clinicId: id,
+    providerId: id.optional(),
+    /** Only the appointments that came this way. */
+    source: appointmentSource.optional(),
+    from: localDate,
+    to: localDate,
+  })
   .superRefine(atMostDays(MAX_SCHEDULE_DAYS));
 export type ScheduleQuery = z.infer<typeof scheduleQuery>;
 

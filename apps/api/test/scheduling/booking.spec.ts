@@ -62,6 +62,7 @@ describe('booking and cancelling', () => {
       localDate: w.monday,
       localTime: '09:00',
       status: 'booked',
+      source: 'staff',
       version: 1,
       rescheduledFromId: null,
       cancelledReason: null,
@@ -288,10 +289,22 @@ describe('booking and cancelling', () => {
     });
   });
 
+  it('says where the booking came from by who is signed in, whatever the request claims', async () => {
+    const claimed = w.booking('09:00', { source: 'portal' });
+    const atTheDesk = await book(w.as.front_desk, claimed).expect(201);
+    expect(atTheDesk.body.source).toBe('staff');
+    const byPhysician = await book(w.as.physician, w.booking('10:00', { source: 'waitlist' }));
+    expect(byPhysician.body.source).toBe('staff');
+
+    const rows = await t.prisma.appointment.findMany({ select: { source: true } });
+    expect(rows).toEqual([{ source: 'staff' }, { source: 'staff' }]);
+  });
+
   describe('who may book for whom', () => {
     it('lets a patient book for themselves, and only a type that is bookable online', async () => {
       const own = await book(w.as.patient, w.booking('09:00')).expect(201);
       expect(own.body.patient.id).toBe(w.patient.id);
+      expect(own.body.source).toBe('portal');
 
       const inPerson = await t.make.appointmentType(w.group, { patientBookable: false });
       const refused = await book(w.as.patient, w.booking('10:00', { typeId: inPerson.id }));
@@ -448,7 +461,8 @@ describe('booking and cancelling', () => {
       startsAt: new Date(w.at('09:00')),
       endsAt: new Date(w.at('09:20')),
     });
-    const who = () => ({ patientId: w.patient.id, typeId: w.type.id });
+    // Another domain fills a slot with its own source. Nothing calls itself `moved`.
+    const who = () => ({ patientId: w.patient.id, typeId: w.type.id, source: 'waitlist' as const });
 
     it('refuses to work outside a transaction, where its lock would not last', async () => {
       const ctx = w.as.front_desk;
@@ -476,7 +490,8 @@ describe('booking and cancelling', () => {
       await expect(db.transaction(ctx, (tx) => slots.fill(ctx, tx, forged, who()))).rejects.toThrow(
         /not reserved in this transaction/,
       );
-      expect(await t.prisma.appointment.count()).toBe(1);
+      const rows = await t.prisma.appointment.findMany({ select: { source: true } });
+      expect(rows).toEqual([{ source: 'waitlist' }]);
     });
   });
 });
