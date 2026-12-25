@@ -217,7 +217,7 @@ describe('the audited read, as other domains use it', () => {
       {
         actorKind: 'system',
         actorAccountId: null,
-        fieldGroups: ['identity', 'contact', 'demographics', 'insurance'],
+        fieldGroups: ['identity', 'contact', 'demographics', 'insurance', 'allergies'],
       },
     ]);
   });

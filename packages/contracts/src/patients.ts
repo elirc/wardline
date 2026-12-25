@@ -78,6 +78,33 @@ export const possibleDuplicateProblem = problem.extend({
 });
 export type PossibleDuplicateProblem = z.infer<typeof possibleDuplicateProblem>;
 
+// Allergies. They are what staff typed: nothing reads the text, compares it with an order or
+// suggests anything.
+
+/** As the person who recorded it judged it. `unknown` means nobody said. */
+export const allergySeverity = z.enum(['mild', 'moderate', 'severe', 'unknown']);
+export type AllergySeverity = z.infer<typeof allergySeverity>;
+
+/** `void` no longer applies. `entered_in_error` should never have been recorded. */
+export const allergyStatus = z.enum(['active', 'void', 'entered_in_error']);
+export type AllergyStatus = z.infer<typeof allergyStatus>;
+
+export const allergy = z.object({
+  id,
+  patientId: id,
+  substance: z.string(),
+  reaction: z.string().nullable(),
+  severity: allergySeverity,
+  status: allergyStatus,
+  recordedAt: instant,
+  /** The accounts are looked up like `changedBy` in the history: through the staff list. */
+  recordedBy: id.nullable(),
+  voidedAt: instant.nullable(),
+  voidedBy: id.nullable(),
+  voidReason: z.string().nullable(),
+});
+export type Allergy = z.infer<typeof allergy>;
+
 // GET /patients/:id
 
 export const patientIdentity = z.object({
@@ -159,8 +186,7 @@ export type PatientInsurance = z.infer<typeof patientInsurance>;
  * One patient, as far as the reader may see them. `withheld` names the field groups that the
  * reader's roles may not see. It follows the roles and never the data, so it does not say
  * whether anything is recorded there: show "you cannot see allergies", never "this patient
- * has allergies you cannot see". `allergies` gets its shape when its own routes arrive, and
- * is absent until then.
+ * has allergies you cannot see".
  */
 export const patientRecord = z.object({
   id,
@@ -172,6 +198,8 @@ export const patientRecord = z.object({
   demographics: patientDemographics.optional(),
   contact: patientContacts.optional(),
   insurance: patientInsurance.optional(),
+  /** The active ones, oldest first. `GET /patients/:id/allergies` lists the voided ones too. */
+  allergies: z.array(allergy).optional(),
   withheld: z.array(patientFieldGroup),
 });
 export type PatientRecord = z.infer<typeof patientRecord>;
@@ -261,10 +289,64 @@ export type Payer = z.infer<typeof payer>;
 export const payersResponse = page(payer);
 export const payersQuery = pageQuery;
 
+// GET /patients/:id/allergies and POST /patients/:id/allergies
+
+const typed = (longest: number) => z.string().trim().min(1).max(longest);
+
+export const recordAllergyRequest = z.object({
+  substance: typed(200),
+  reaction: typed(500).optional(),
+  severity: allergySeverity,
+});
+export type RecordAllergyRequest = z.infer<typeof recordAllergyRequest>;
+
+/** Newest first, whatever their status. */
+export const allergyListResponse = page(allergy);
+export const allergyListQuery = pageQuery;
+
+// POST /allergies/:id/void. An allergy is never edited or deleted. A wrong one is voided and
+// recorded again. 409 `allergy-not-active` when it is voided already.
+
+export const voidAllergyRequest = z.object({
+  status: allergyStatus.exclude(['active']),
+  reason: typed(500),
+});
+export type VoidAllergyRequest = z.infer<typeof voidAllergyRequest>;
+
+// GET /patients/:id/summary
+
+/** The field groups a summary can hold. */
+export const patientSummaryFieldGroup = patientFieldGroup.exclude(['demographics']);
+export type PatientSummaryFieldGroup = z.infer<typeof patientSummaryFieldGroup>;
+
+/**
+ * One page about a patient, to print and send with a referral: who they are, how to reach
+ * them, who insures them and their active allergies, as far as the reader may see them.
+ * `withheld` works as it does in `patientRecord`. A screen prints it as it is and adds
+ * nothing of its own.
+ */
+export const patientReferralSummary = z.object({
+  patientId: id,
+  /** Print it on the page. A summary says what was recorded at this moment. */
+  generatedAt: instant,
+  clinics: z.array(z.object({ id, name: z.string() })),
+  identity: patientIdentity.optional(),
+  contact: patientContacts.optional(),
+  insurance: patientInsurance.optional(),
+  allergies: z.array(allergy).optional(),
+  withheld: z.array(patientSummaryFieldGroup),
+});
+export type PatientReferralSummary = z.infer<typeof patientReferralSummary>;
+
 // GET /patients/:id/history
 
 /** The kinds of row that make up a record, and that its history tells apart. */
-export const patientRecordEntity = z.enum(['patient', 'patient-contact', 'insurance-policy']);
+export const patientRecordEntity = z.enum([
+  'patient',
+  'patient-contact',
+  'insurance-policy',
+  'allergy',
+]);
 export type PatientRecordEntity = z.infer<typeof patientRecordEntity>;
 
 /** One change to one row. `before` and `after` hold only the fields that changed. */
