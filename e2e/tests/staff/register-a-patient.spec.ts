@@ -10,19 +10,36 @@ const FRONT_DESK = {
 /** Where the stand-in for the email provider shows what it "sent". */
 const MESSAGES = `${process.env.PARTNERS_URL ?? 'http://localhost:3181'}/messages`;
 
-/** The six digits from the newest message to this address, as the person would read them. */
-async function codeSentTo(page: Page, email: string, since: number): Promise<string> {
-  const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline) {
-    const response = await page.request.get(MESSAGES, { params: { to: email } });
-    const messages = (await response.json()) as { body: string; sentAt: string }[];
-    // Newest first. An older message would hold the code of an earlier sign-in.
-    const [newest] = messages.filter(({ sentAt }) => Date.parse(sentAt) >= since);
-    const code = /\b\d{6}\b/.exec(newest?.body ?? '')?.[0];
-    if (code) return code;
-    await page.waitForTimeout(500);
-  }
-  throw new Error(`No sign-in code reached ${email} within 20 seconds`);
+interface Message {
+  id: string;
+  body: string;
+}
+
+/** The newest message to this address, if there is one. The list is newest first. */
+async function newestTo(page: Page, email: string): Promise<Message | undefined> {
+  const response = await page.request.get(MESSAGES, { params: { to: email } });
+  return ((await response.json()) as Message[])[0];
+}
+
+/**
+ * The six digits from a message that came after `before`, as the person would read them.
+ * Messages are told apart by their IDs and not by their times: the clock of this test and the
+ * clock of the container that stamps a message can be minutes apart on a laptop.
+ */
+async function codeSentTo(page: Page, email: string, before: Message | undefined): Promise<string> {
+  let code: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const newest = await newestTo(page, email);
+        // The same newest message as before the click holds the code of an earlier sign-in.
+        code = newest && newest.id !== before?.id ? /\b\d{6}\b/.exec(newest.body)?.[0] : undefined;
+        return code;
+      },
+      { message: `A sign-in code reaches ${email}`, timeout: 20_000, intervals: [500] },
+    )
+    .toBeDefined();
+  return code!;
 }
 
 /** A family name that no earlier run has used, so the journey never meets its own patient. */
@@ -40,8 +57,7 @@ test('the front desk signs in, registers a patient, finds them and changes their
   const heading = (name: string | RegExp) => page.getByRole('heading', { level: 1, name });
 
   await test.step('sign in with the password and the code from the message', async () => {
-    // Slightly early, because this clock and the server's are not read at the same moment.
-    const started = Date.now() - 2_000;
+    const before = await newestTo(page, FRONT_DESK.email);
     await page.goto('/patients');
     await expect(heading('Sign in')).toBeVisible();
     await page.getByLabel('Clinic group').fill(FRONT_DESK.group);
@@ -50,7 +66,7 @@ test('the front desk signs in, registers a patient, finds them and changes their
     await page.getByRole('button', { name: 'Sign in' }).click();
 
     await expect(heading('Enter your code')).toBeVisible();
-    await page.getByLabel('Code').fill(await codeSentTo(page, FRONT_DESK.email, started));
+    await page.getByLabel('Code').fill(await codeSentTo(page, FRONT_DESK.email, before));
     await page.getByRole('button', { name: 'Continue' }).click();
 
     // Back at the page that was asked for, at the one clinic this person works at.
@@ -81,7 +97,7 @@ test('the front desk signs in, registers a patient, finds them and changes their
     await page.getByLabel('Name', { exact: true }).fill(familyName);
     await page.getByRole('button', { name: 'Search' }).click();
 
-    // Other rows may be there too: the search also finds names that are merely alike.
+    // The search matches parts of a name, and no earlier run has used this one.
     const found = page.getByRole('table', { name: 'Patients found' });
     await found.getByRole('link', { name: new RegExp(familyName) }).click();
     await expect(heading(new RegExp(familyName))).toBeVisible();
@@ -94,7 +110,8 @@ test('the front desk signs in, registers a patient, finds them and changes their
     await page.getByRole('button', { name: 'Save' }).click();
 
     await expect(page.getByText('The changes are saved.')).toBeVisible();
-    await expect(page.getByText('Eddie').first()).toBeVisible();
+    // The value next to its label on the record, and not the word anywhere on the page.
+    await expect(page.locator('dt:text-is("Preferred name") + dd')).toHaveText('Eddie');
   });
 
   await test.step('see the change in the history', async () => {
