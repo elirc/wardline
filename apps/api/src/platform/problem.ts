@@ -14,6 +14,7 @@ const TITLES: Record<number, string> = {
   403: 'You do not have access to this',
   404: 'Not found',
   409: 'This conflicts with the current state',
+  410: 'This is no longer available',
   413: 'The request is too large',
   415: 'This type of content is not supported',
   422: 'This cannot be done',

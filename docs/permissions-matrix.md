@@ -65,6 +65,11 @@ their names in `withheld`.
 - `patient.history:read` shows past versions, limited to the field groups the person may read.
 - Whoever holds `patient.insurance:read` can list the payers of the clinic group, which a
   policy names. The list has names and codes only, and nothing about a patient.
+- The referral summary, `GET /patients/:id/summary`, needs `patient:read`. It holds identity,
+  contact, insurance and active allergies, each only for a reader who may read that field
+  group, and names the others in `withheld`.
+- Allergies are recorded and voided with `patient.allergies:update`. Nobody edits or deletes
+  one.
 
 ## Visits and notes
 
@@ -84,6 +89,9 @@ their names in `withheld`.
 - `visit:read` covers the date, clinic, provider, status and service codes. Note text always
   needs `visit-note:read`.
 - A signed note cannot change. Its author adds a new note that amends it.
+- `attachment:void` is `own`: only the person who uploaded a file may void it, and only while
+  they can still reach the patient. Every attachment route checks the patient, the one that
+  sends the file too. Attachments appear in the patient's history for `attachment:read`.
 
 ## Orders and results
 

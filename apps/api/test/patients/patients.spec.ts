@@ -284,14 +284,15 @@ describe('the patient register over HTTP', () => {
       contact: { phone: null, email: null, address: null, emergency: null },
       demographics,
       insurance: { policies: [] },
+      allergies: [],
     });
     type Group = keyof ReturnType<typeof groups>;
 
-    // Allergies have no table yet. They are still withheld by name from the roles that may
-    // not read them.
+    // Nothing is recorded in contact, insurance or allergies here. A group is still withheld
+    // by name from the roles that may not read it.
     it.each<[StaffRole, Group[], string[]]>([
-      ['physician', ['identity', 'contact', 'demographics'], ['insurance']],
-      ['nurse', ['identity', 'contact', 'demographics'], ['insurance']],
+      ['physician', ['identity', 'contact', 'demographics', 'allergies'], ['insurance']],
+      ['nurse', ['identity', 'contact', 'demographics', 'allergies'], ['insurance']],
       ['front_desk', ['identity', 'contact', 'demographics', 'insurance'], ['allergies']],
       ['billing', ['identity', 'contact', 'insurance'], ['demographics', 'allergies']],
       ['clinic_admin', ['identity', 'contact'], ['demographics', 'insurance', 'allergies']],
@@ -522,7 +523,7 @@ describe('the patient register over HTTP', () => {
       const { body } = await history().expect(200);
       expect(body).toEqual({
         nextCursor: null,
-        withheld: ['allergies'],
+        withheld: ['allergies', 'attachments'],
         items: [
           {
             id: expect.any(String),
@@ -562,7 +563,7 @@ describe('the patient register over HTTP', () => {
       await edit();
       caller = w.staff('billing');
       const first = await history('?limit=1').expect(200);
-      expect(first.body.withheld).toEqual(['demographics', 'allergies']);
+      expect(first.body.withheld).toEqual(['demographics', 'allergies', 'attachments']);
       expect(first.body.items).toMatchObject([{ after: { givenName: 'Augusta' } }]);
       const second = await history(`?limit=1&cursor=${first.body.nextCursor}`).expect(200);
       expect(second.body).toMatchObject({

@@ -156,10 +156,14 @@ erDiagram
 - `care_team_members`: the staff who keep access when a patient is restricted.
 - `visits`: `status` (`open`, `completed`), `opened_at`, `completed_at`. One per appointment.
 - `visit_notes`: `kind`, `body`, `status` (`draft`, `signed`), `signed_at`, `amends_note_id`.
-- `attachments`: file name, type, size, `sha256`, `storage_key`. The file is on a volume, and
-  downloads go through the API so that they are checked and audited.
+- `attachments`: file name, type, size, `sha256`, `storage_key`, `status`. The file is on a
+  volume under `{clinic group}/{uuid}`, never under the name it was given, and downloads go
+  through the API so that they are checked and audited. The type is what the content says: a
+  PDF, a PNG or a JPEG, of 10 MB at most. A voided row keeps its file, and says who voided it,
+  when and why.
 - `allergies`: `substance`, `reaction` and `severity` as entered by staff. Nothing compares
-  them with prescriptions.
+  them with prescriptions. `status` is `active`, `void` or `entered_in_error`, and a row that
+  is not active says who voided it, when and why. A check constraint requires the reason.
 - `patient_record_versions`: `entity_type`, `entity_id`, `field_group`, `before`, `after`,
   `changed_by`. Written in the same transaction as the change. `before` and `after` hold only
   the fields that changed. Rows are only added.
