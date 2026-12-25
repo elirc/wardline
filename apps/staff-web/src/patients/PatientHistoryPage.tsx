@@ -55,9 +55,17 @@ export function PatientHistoryPage() {
   const changes = history.data?.pages.flatMap((page) => page.items) ?? [];
   const withheld = history.data?.pages[0]?.withheld ?? [];
   const zone = clinic?.timeZone ?? 'UTC';
-  // The name is not part of the history. Somebody at another clinic may stay unnamed.
-  const who = (accountId: string | null) =>
-    accountId === null ? 'The system' : accountId === me.accountId ? 'You' : 'A member of staff';
+  // The API says who it was. A name comes with a member of staff only, also for somebody at
+  // another clinic or somebody who has left.
+  const who = ({ author, changedBy }: PatientRecordChange) => {
+    if (author.kind === 'staff') {
+      return changedBy === me.accountId ? `${author.name} (you)` : author.name;
+    }
+    if (author.kind === 'patient') return 'The patient';
+    if (author.kind === 'system') return 'The system';
+    // An account that is neither today, such as a portal account that was replaced. Not an error.
+    return 'Somebody whose name is not on record';
+  };
 
   return (
     <>
@@ -93,7 +101,7 @@ export function PatientHistoryPage() {
             {changes.map((change) => (
               <tr key={change.id}>
                 <td>{formatAtClinic(new Date(change.changedAt), zone)}</td>
-                <td>{who(change.changedBy)}</td>
+                <td>{who(change)}</td>
                 <td>
                   {GROUP_LABELS[change.fieldGroup]}
                   {change.contactKind && `: ${CONTACTS[change.contactKind]}`}
