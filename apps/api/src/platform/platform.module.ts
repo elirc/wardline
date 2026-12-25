@@ -14,6 +14,9 @@ import { MessageGateway } from './messages';
 import { OriginGuard } from './origin';
 import { RateLimiter } from './rate-limit';
 import { RedisClient } from './redis';
+import { WebhookInbox, WebhookRegistry } from './webhooks';
+import { WebhookBodyCleanUp } from './webhooks.clean-up';
+import { WebhooksController } from './webhooks.controller';
 
 const environment = { provide: ENV, useFactory: () => loadEnv() };
 
@@ -28,7 +31,7 @@ class EnvironmentModule {}
     DiscoveryModule,
     LoggerModule.forRootAsync({ inject: [ENV], useFactory: (env: Env) => loggerOptions(env) }),
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, WebhooksController],
   providers: [
     AuditService,
     Database,
@@ -38,6 +41,9 @@ class EnvironmentModule {}
     Outbox,
     RateLimiter,
     RedisClient,
+    WebhookBodyCleanUp,
+    WebhookInbox,
+    WebhookRegistry,
     // Guards run in this order.
     { provide: APP_GUARD, useClass: OriginGuard },
     { provide: APP_GUARD, useClass: AccessGuard },
@@ -51,6 +57,7 @@ class EnvironmentModule {}
     Outbox,
     RateLimiter,
     RedisClient,
+    WebhookInbox,
   ],
 })
 export class PlatformModule {}
