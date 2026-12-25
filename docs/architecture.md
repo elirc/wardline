@@ -168,9 +168,99 @@ the charges appear when the queue drains.
 
 The pharmacy, the lab and the clearinghouse are one small app with several personalities. It
 answers after a random delay and can repeat a webhook, send two out of order, or fail.
-Webhooks are signed with HMAC-SHA256 over a timestamp, the delivery ID and the raw body. The
-API stores each delivery once, answers 202 and processes it in the worker. See
+Each partner signs its webhooks with its own secret: HMAC-SHA256 over a timestamp, the
+partner's name, the delivery ID and the raw body. The API stores each delivery once, answers 202 and processes it in the worker. See
 [ADR 6](adr/0006-events-and-partners.md).
+
+### The webhook inbox
+
+`POST /api/v1/webhooks/:partner` is public, and the signature is what lets a partner in. The
+partner sends `x-timestamp` (seconds), `x-delivery-id` and `x-signature`, the HMAC-SHA256 of
+`timestamp.partner.deliveryId.rawBody` in hex, made with that partner's own secret.
+
+| The request | Answer |
+| --- | --- |
+| The partner in the path did not sign this time, its own name, this delivery ID and these exact bytes | 403 `webhook-signature-invalid` |
+| Signed, but the time is more than five minutes away from ours, either way | 403 `webhook-timestamp-out-of-range` |
+| Not sent as JSON, or in a charset other than UTF-8 | 415 |
+| Not UTF-8, not a JSON object or list, or with a byte order mark | 400 |
+| Anything else, including a delivery we already have | 202, with an empty body |
+
+- Each partner has its own secret, `PARTNER_WEBHOOK_SECRET_LAB` and so on, and its name is
+  inside the signature. The lab cannot sign for the clearinghouse, and a captured delivery
+  cannot be sent again on another partner's path. A name that is not a partner has no secret,
+  so it fails like any other bad signature.
+- The comparison takes the same time whether or not it matches. While one partner changes
+  its key, that partner's `..._PREVIOUS` secret is accepted as well.
+- `(partner, delivery_id)` is unique, so a repeat stores nothing, also when two copies arrive
+  at the same moment. The delivery ID is inside the signature, so a captured webhook cannot
+  come back as a new one.
+- The row keeps the body exactly as it was signed. A 202 means that the worker can read it:
+  the stored text itself was decoded and parsed before it was kept.
+- Nothing is processed during the request.
+
+The worker looks for waiting deliveries every second and hands each to the processor of its
+partner. A domain registers one:
+
+```ts
+@WebhookProcessor('lab')
+export class LabResultWebhooks implements WebhookProcessor<LabResultMessage> {
+  /** Check the payload, and find our own row. Reads only. */
+  async prepare(message: PartnerMessage): Promise<Prepared<LabResultMessage>> {
+    const parsed = labResultMessage.safeParse(message.payload);
+    if (!parsed.success) return 'ignore';
+    const order = await findOrderByPartnerRef(this.db.unscoped, parsed.data.reference);
+    if (!order) return 'later';
+    return { clinicGroupId: order.clinicGroupId, data: parsed.data };
+  }
+
+  /** The work. `tx` is scoped to that group, and `data` is what `prepare` returned. */
+  async process(ctx: TenantContext, tx: Db, message: PartnerMessage, data: LabResultMessage) { ... }
+}
+```
+
+List the class as a provider of the domain's module, and that is all. The names come from
+`apps/api/src/platform/webhooks.ts`. A `PartnerMessage` has our `id`, the `partner`, its
+`deliveryId`, `receivedAt` and the parsed `payload`, which is `unknown` until `prepare` has
+checked it against a schema. The API and the worker look for processors when they start, and
+neither starts if two classes claim one partner or a class lacks a method.
+
+`prepare` gives one of three answers:
+
+| Answer | Meaning | What the inbox does |
+| --- | --- | --- |
+| `{ clinicGroupId, data }` | It is about this group | Runs `process` there with `data` |
+| `'later'` | It refers to nothing we know yet. The answer to a request can overtake our own record of it | Tries again, like after a failure |
+| `'ignore'` | It is not for us and never will be: a test ping, a kind of message we do not handle, a body that does not fit the schema | Closes the delivery as `ignored`, with no retry and no error |
+
+What the inbox promises, and what it leaves to the processor:
+
+- **Which group.** A partner does not know our clinic groups, and must not choose one. The
+  group comes from our own row, found through a reference that we gave the partner, such as
+  `partner_ref`. It never comes from an ID in the payload. `prepare` is the one place that
+  reads across groups, and it writes nothing.
+- **Once.** `process` runs in a transaction that also marks the delivery as processed and
+  writes the clinic group on it. Do all database work through `tx`, and a repeat or a second
+  worker changes nothing.
+- **Retries.** If `prepare` or `process` throws, the work is undone and the delivery is tried
+  again after 1, 2, 4 seconds and so on, eight times in all. After that `failed_at` is set
+  and the worker leaves the row alone until someone clears it. An attempt is counted before
+  the processor runs, so a message that takes the worker down with it also stops after eight.
+- **Not order.** Deliveries are handed over oldest first, but partners send them late and out
+  of order. An older status must not overwrite a newer one. That is the domain's state machine.
+- **Audit.** `ctx` is a system actor named `webhook.<partner>`. Changes to patient data go
+  through `AuditService` with it, as everywhere else.
+- **Logs.** Bodies hold patient data. The inbox logs the partner, the two IDs and the attempt
+  number, and never the body. When a processor throws, the inbox logs the error's type and
+  stack without its message, because a message can quote the body. A processor follows the
+  same rule in its own log lines: `message.id` and our own row IDs, nothing from `payload`.
+- **No processor yet.** Deliveries for a partner without a processor are stored and wait.
+
+`webhook_deliveries` is read by the inbox only. A domain never queries it, although the
+scoped client would let it: the table holds every group's messages.
+
+In development, `POST http://localhost:3181/send/lab` with any JSON body makes `mock-partners`
+send that body to the API as a signed webhook from the lab.
 
 ## API conventions
 

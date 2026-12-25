@@ -8,12 +8,16 @@ export interface Webhook {
 }
 
 /**
- * Signs the time, the delivery ID and the exact body. The ID has to be inside: the receiver
- * recognises a repeat by it, so with an unsigned ID a captured webhook could be sent again as
- * a new one.
+ * Signs the time, the partner's name, the delivery ID and the exact body. The ID has to be
+ * inside: the receiver recognises a repeat by it, so with an unsigned ID a captured webhook
+ * could be sent again as a new one. The name is inside so that it cannot be sent again on
+ * another partner's path.
  */
-export function sign(secret: string, timestamp: number, { deliveryId, body }: Webhook): string {
-  return createHmac('sha256', secret).update(`${timestamp}.${deliveryId}.${body}`).digest('hex');
+export function sign(secret: string, timestamp: number, hook: Webhook): string {
+  const { partner, deliveryId, body } = hook;
+  return createHmac('sha256', secret)
+    .update(`${timestamp}.${partner}.${deliveryId}.${body}`)
+    .digest('hex');
 }
 
 export function webhook(partner: string, payload: unknown): Webhook {
@@ -34,7 +38,8 @@ export interface Behaviour {
 
 interface Options {
   url: string;
-  secret: string;
+  /** Each partner signs with its own secret. */
+  secrets: Record<string, string | undefined>;
   behaviour: Behaviour;
   random?: () => number;
   send?: typeof fetch;
@@ -60,7 +65,12 @@ export class WebhookSender {
 
   /** Tries five times over about two and a half minutes, and then gives up as a partner would. */
   async deliver(hook: Webhook, attempt = 1): Promise<boolean> {
-    const { url, secret, send = fetch, log = toStderr } = this.options;
+    const { url, secrets, send = fetch, log = toStderr } = this.options;
+    const secret = secrets[hook.partner];
+    if (!secret) {
+      log(`${hook.partner} ${hook.deliveryId}: no secret for this partner`);
+      return false;
+    }
     const timestamp = Math.floor(Date.now() / 1000);
     try {
       const response = await send(`${url}/${hook.partner}`, {

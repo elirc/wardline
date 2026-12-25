@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { messageInput, Outbox, renderOutbox } from './messages';
-import type { Behaviour } from './webhooks';
+import { webhook, type Behaviour, type WebhookSender } from './webhooks';
 
 export type Route = (body: unknown, key: string) => { status: number; body: unknown };
 
@@ -33,8 +33,10 @@ export function createPartnerServer(options: {
   behaviour: Behaviour;
   outbox?: Outbox;
   random?: () => number;
+  /** Where webhooks go. Without one, this server only answers. */
+  sender?: Pick<WebhookSender, 'schedule'>;
 }): Server {
-  const { routes = {}, behaviour, outbox = new Outbox(), random = Math.random } = options;
+  const { routes = {}, behaviour, outbox = new Outbox(), random = Math.random, sender } = options;
   const answers = new Map<string, ReturnType<Route>>();
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
@@ -52,6 +54,14 @@ export function createPartnerServer(options: {
       const message = messageInput.safeParse(await readJson(request));
       if (!message.success) return json(response, 422, { error: 'invalid message' });
       return json(response, 202, { id: outbox.add(message.data).id });
+    }
+
+    // For a developer: POST /send/lab with any JSON sends it on as that partner's webhook.
+    const sendAs = /^POST \/send\/(pharmacy|lab|clearinghouse)$/.exec(name)?.[1];
+    if (sendAs && sender) {
+      const hook = webhook(sendAs, await readJson(request));
+      sender.schedule(hook);
+      return json(response, 202, { deliveryId: hook.deliveryId });
     }
 
     const route = routes[name];
