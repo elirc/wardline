@@ -59,6 +59,11 @@ their names in `withheld`.
 
 - `patient:read` covers name, date of birth, record number and status. Demographics are sex
   and preferred language.
+- `patient:create` also registers a patient of the group at one more clinic, with
+  `POST /patients/:id/clinics`. The person at the desk must send the patient's name and date
+  of birth, and the server compares them. From then on the clinic's staff reach the record
+  like any other of their patients. A restricted patient cannot be added this way. The audit
+  log calls it `patient:register-at-clinic`.
 - `patient:search` returns name, date of birth, record number and clinic names only. It spans
   the group for three roles so that the front desk does not register someone twice, and so
   that a clinician can find a patient before using break-glass.

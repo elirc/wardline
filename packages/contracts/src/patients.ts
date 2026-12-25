@@ -78,6 +78,23 @@ export const possibleDuplicateProblem = problem.extend({
 });
 export type PossibleDuplicateProblem = z.infer<typeof possibleDuplicateProblem>;
 
+// POST /patients/:id/clinics
+
+/**
+ * Registers a patient who is already known in the clinic group at one more clinic. The name
+ * and the date of birth are what the person at the desk was told, and the server compares
+ * them with the record. Anything that does not fit is a 404 `patient-not-found`, the same as
+ * an ID that does not exist, so the answer never says which part was wrong. One refusal has
+ * a name: 422 `patient-inactive`, once the name and the date fit.
+ */
+export const registerAtClinicRequest = z.object({
+  clinicId: id,
+  givenName: personName,
+  familyName: personName,
+  dateOfBirth,
+});
+export type RegisterAtClinicRequest = z.infer<typeof registerAtClinicRequest>;
+
 // GET /patients/:id
 
 export const patientIdentity = z.object({
@@ -264,7 +281,13 @@ export const payersQuery = pageQuery;
 // GET /patients/:id/history
 
 /** The kinds of row that make up a record, and that its history tells apart. */
-export const patientRecordEntity = z.enum(['patient', 'patient-contact', 'insurance-policy']);
+export const patientRecordEntity = z.enum([
+  'patient',
+  /** The patient was registered at one more clinic. `after` holds its `clinicId`. */
+  'patient-clinic',
+  'patient-contact',
+  'insurance-policy',
+]);
 export type PatientRecordEntity = z.infer<typeof patientRecordEntity>;
 
 /**
