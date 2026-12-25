@@ -4,8 +4,14 @@ import type { Permission } from '@wardline/permissions';
 import type { TenantContext } from './context';
 import { Database } from './database';
 
+/**
+ * A permission name. `route:use` is for a caller who was refused on a route that asks for no
+ * permission, where there is no better name for what they tried.
+ */
+export type AuditAction = Permission | 'route:use';
+
 export interface AuditEntry {
-  action: Permission;
+  action: AuditAction;
   resourceType: string;
   resourceId?: string;
   /** Every row a search or a list returned. */
@@ -45,6 +51,7 @@ export class AuditService {
         ...entry,
         clinicGroupId: ctx.clinicGroupId,
         actorAccountId: 'accountId' in actor ? actor.accountId : null,
+        actorClientId: actor.kind === 'service' ? actor.clientId : null,
         actorKind: actor.kind,
         actorRoles: rolesOf(ctx, entry.clinicId),
         sessionId: ctx.sessionId ?? null,

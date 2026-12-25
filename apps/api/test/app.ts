@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { ModuleMetadata } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
@@ -39,13 +39,17 @@ export async function startApp(options: Options = {}) {
   });
   configureHttp(app);
   await app.init();
+  // Callers nobody has recognised are counted by address, and counters outlive a test file.
+  // An address per app keeps one file's requests out of the next file's limit.
+  const address = `10.${randomInt(1, 250)}.${randomInt(1, 250)}.${randomInt(1, 250)}`;
 
   return {
     app,
     prisma: db.prisma,
     make: factories(db.prisma),
     reset: db.reset,
-    http: () => request(app.getHttpServer()),
+    /** A caller without cookies. Set `X-Forwarded-For` on a request to come from elsewhere. */
+    http: () => request.agent(app.getHttpServer()).set('X-Forwarded-For', address),
     /**
      * The Cookie header of a new session for this account, as if the person had just signed
      * in. `group` is the group an operator works in, and `mfa: false` stops before the code.

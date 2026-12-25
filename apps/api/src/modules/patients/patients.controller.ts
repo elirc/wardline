@@ -13,6 +13,7 @@ import {
 } from '@wardline/contracts';
 import { Ctx, RequirePermission } from '../../platform/access';
 import type { TenantContext } from '../../platform/context';
+import { Limited, PATIENT_SEARCH_LIMIT } from '../../platform/rate-limit';
 import { IdParam, ZodBody, ZodQuery } from '../../platform/validation';
 import { PatientsService } from './patients.service';
 
@@ -22,6 +23,8 @@ export class PatientsController {
 
   // A POST, so that names and birth dates stay out of access logs.
   @RequirePermission('patient:search')
+  // Page after page of results is a list of the group's patients.
+  @Limited(PATIENT_SEARCH_LIMIT)
   @Post('search')
   @HttpCode(200)
   search(@Ctx() ctx: TenantContext, @ZodBody(patientSearchRequest) body: PatientSearchRequest) {
