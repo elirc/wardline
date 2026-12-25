@@ -1,0 +1,123 @@
+enum OrderKind {
+  prescription
+  lab
+
+  @@map("order_kind")
+}
+
+enum OrderStatus {
+  draft
+  signed
+  sent
+  acknowledged
+  rejected
+  completed
+  cancelled
+
+  @@map("order_status")
+}
+
+/// A prescription or a lab request, kept as it was typed. A draft can still be rewritten. From
+/// the signature on its lines never change, which a trigger enforces.
+model Order {
+  id                   String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId        String      @map("clinic_group_id") @db.Uuid
+  visitId              String      @map("visit_id") @db.Uuid
+  /// Whose order it is and where it was written, copied from the visit when the order is
+  /// drafted. A visit never changes them, and Orders does not read Records' table to show one.
+  patientId            String      @map("patient_id") @db.Uuid
+  clinicId             String      @map("clinic_id") @db.Uuid
+  kind                 OrderKind
+  status               OrderStatus @default(draft)
+  /// Not foreign keys, see "who did it" in docs/data-model.md.
+  orderedByAccountId   String      @map("ordered_by_account_id") @db.Uuid
+  /// Set together, and on every order that left the draft by a signature. The database checks it.
+  signedByAccountId    String?     @map("signed_by_account_id") @db.Uuid
+  signedAt             DateTime?   @map("signed_at") @db.Timestamptz(3)
+  /// Set exactly when the status is cancelled. The database checks it.
+  cancelledByAccountId String?     @map("cancelled_by_account_id") @db.Uuid
+  cancelledAt          DateTime?   @map("cancelled_at") @db.Timestamptz(3)
+  cancelledReason      String?     @map("cancelled_reason")
+  /// What the pharmacy or the lab calls the order, once it has answered.
+  partnerRef           String?     @map("partner_ref")
+  version              Int         @default(1)
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  visit             Visit              @relation(fields: [clinicGroupId, visitId], references: [clinicGroupId, id], onDelete: Restrict)
+  patient           Patient            @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic            Clinic             @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+  prescriptionItems PrescriptionItem[]
+  labItems          LabOrderItem[]
+  labResults        LabResult[]
+
+  @@unique([clinicGroupId, id])
+  // IDs are uuidv7, so this index also gives a patient's orders in the order they were drafted.
+  @@index([clinicGroupId, patientId, id])
+  @@index([clinicGroupId, visitId])
+  @@map("orders")
+}
+
+/// One line of a prescription. Every column is what somebody typed. Nothing reads them.
+model PrescriptionItem {
+  id            String @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String @map("clinic_group_id") @db.Uuid
+  orderId       String @map("order_id") @db.Uuid
+  /// The place of the line on the order, from 0.
+  position      Int
+  medication    String
+  directions    String
+  quantity      String
+  refills       String
+
+  order Order @relation(fields: [clinicGroupId, orderId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, orderId, position])
+  @@map("prescription_items")
+}
+
+/// One test of a lab request, as typed.
+model LabOrderItem {
+  id            String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId String  @map("clinic_group_id") @db.Uuid
+  orderId       String  @map("order_id") @db.Uuid
+  position      Int
+  test          String
+  note          String?
+
+  order Order @relation(fields: [clinicGroupId, orderId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  @@unique([clinicGroupId, orderId, position])
+  @@map("lab_order_items")
+}
+
+/// What the lab answered, exactly as it sent it. A corrected result is a new row, and the old
+/// one points at it and stays readable.
+model LabResult {
+  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId       String    @map("clinic_group_id") @db.Uuid
+  orderId             String    @map("order_id") @db.Uuid
+  testText            String    @map("test_text")
+  valueText           String    @map("value_text")
+  unitText            String?   @map("unit_text")
+  referenceText       String?   @map("reference_text")
+  /// When the lab says it reported the result.
+  reportedAt          DateTime  @map("reported_at") @db.Timestamptz(3)
+  /// Set together, when a physician releases the result to the patient. The database checks it.
+  releasedAt          DateTime? @map("released_at") @db.Timestamptz(3)
+  /// Not a foreign key, see "who did it" in docs/data-model.md.
+  releasedByAccountId String?   @map("released_by_account_id") @db.Uuid
+  releaseNote         String?   @map("release_note")
+  supersededById      String?   @map("superseded_by_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order        Order      @relation(fields: [clinicGroupId, orderId], references: [clinicGroupId, id], onDelete: Restrict)
+  supersededBy LabResult? @relation("LabResultCorrection", fields: [clinicGroupId, supersededById], references: [clinicGroupId, id], onDelete: Restrict)
+  supersedes   LabResult? @relation("LabResultCorrection")
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, supersededById])
+  @@index([clinicGroupId, orderId, id])
+  @@map("lab_results")
+}

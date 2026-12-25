@@ -48,6 +48,8 @@ model Patient {
   policies   InsurancePolicy[]
 
   appointments Appointment[]
+  visits       Visit[]
+  orders       Order[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, recordNumber])
@@ -81,7 +83,7 @@ model PatientRecordVersion {
   /// The table that changed, such as "patient", and the row in it.
   entityType    String   @map("entity_type")
   entityId      String   @map("entity_id") @db.Uuid
-  /// A key of PATIENT_FIELD_GROUPS in @wardline/permissions.
+  /// A key of PATIENT_HISTORY_GROUPS in @wardline/permissions.
   fieldGroup    String   @map("field_group")
   /// Only the fields that changed. `before` is empty for a new row, `after` for a removed one.
   before        Json?
@@ -186,4 +188,96 @@ model InsurancePolicy {
   @@unique([clinicGroupId, id])
   @@index([clinicGroupId, patientId])
   @@map("insurance_policies")
+}
+
+enum VisitStatus {
+  open
+  completed
+
+  @@map("visit_status")
+}
+
+/// What happened at the clinic. A clinician opens it from a checked-in appointment, and each
+/// appointment leads to one visit at most.
+model Visit {
+  id                   String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId        String      @map("clinic_group_id") @db.Uuid
+  patientId            String      @map("patient_id") @db.Uuid
+  appointmentId        String      @map("appointment_id") @db.Uuid
+  /// Where and with whom, copied from the appointment when the visit opens. An appointment
+  /// never changes them, and Records does not read Scheduling's table to show a visit.
+  clinicId             String      @map("clinic_id") @db.Uuid
+  providerId           String      @map("provider_id") @db.Uuid
+  status               VisitStatus @default(open)
+  /// What was done, as `[{ code, quantity }]`, set when the visit is completed. The codes are
+  /// kept as they were sent. Billing knows what they cost.
+  serviceCodes         Json        @default("[]") @map("service_codes")
+  openedAt             DateTime    @default(now()) @map("opened_at") @db.Timestamptz(3)
+  /// Not foreign keys, see "who did it" in docs/data-model.md.
+  openedByAccountId    String?     @map("opened_by_account_id") @db.Uuid
+  /// Set exactly when the status is completed. The database checks it.
+  completedAt          DateTime?   @map("completed_at") @db.Timestamptz(3)
+  completedByAccountId String?     @map("completed_by_account_id") @db.Uuid
+  version              Int         @default(1)
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  patient     Patient     @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+  appointment Appointment @relation(fields: [clinicGroupId, appointmentId], references: [clinicGroupId, id], onDelete: Restrict)
+  clinic      Clinic      @relation(fields: [clinicGroupId, clinicId], references: [clinicGroupId, id], onDelete: Restrict)
+  provider    Provider    @relation(fields: [clinicGroupId, providerId], references: [clinicGroupId, id], onDelete: Restrict)
+  notes       VisitNote[]
+  /// Prescriptions and lab requests written during the visit. Orders owns the rows.
+  orders      Order[]
+
+  @@unique([clinicGroupId, id])
+  @@unique([clinicGroupId, appointmentId])
+  // IDs are uuidv7, so this index also gives a patient's visits in the order they were opened.
+  @@index([clinicGroupId, patientId, id])
+  @@map("visits")
+}
+
+enum VisitNoteKind {
+  /// What is recorded when the patient arrives.
+  intake
+  /// The clinician's account of the visit.
+  progress
+  procedure
+
+  @@map("visit_note_kind")
+}
+
+enum VisitNoteStatus {
+  draft
+  signed
+
+  @@map("visit_note_status")
+}
+
+/// What a clinician wrote about a visit. A draft belongs to its author. A signed note never
+/// changes, which a trigger enforces, and is corrected by a new note that amends it.
+model VisitNote {
+  id              String          @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId   String          @map("clinic_group_id") @db.Uuid
+  visitId         String          @map("visit_id") @db.Uuid
+  kind            VisitNoteKind
+  body            String
+  status          VisitNoteStatus @default(draft)
+  /// Not a foreign key, see "who did it" in docs/data-model.md.
+  authorAccountId String          @map("author_account_id") @db.Uuid
+  /// Set exactly when the status is signed. The database checks it.
+  signedAt        DateTime?       @map("signed_at") @db.Timestamptz(3)
+  /// The signed note that this one corrects.
+  amendsNoteId    String?         @map("amends_note_id") @db.Uuid
+  version         Int             @default(1)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  visit      Visit       @relation(fields: [clinicGroupId, visitId], references: [clinicGroupId, id], onDelete: Restrict)
+  amends     VisitNote?  @relation("VisitNoteAmendment", fields: [clinicGroupId, amendsNoteId], references: [clinicGroupId, id], onDelete: Restrict)
+  amendments VisitNote[] @relation("VisitNoteAmendment")
+
+  @@unique([clinicGroupId, id])
+  @@index([clinicGroupId, visitId, id])
+  @@map("visit_notes")
 }

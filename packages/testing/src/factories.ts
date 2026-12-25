@@ -1,15 +1,19 @@
 import type {
+  Account,
   Appointment,
   AppointmentType,
   Clinic,
   ClinicGroup,
   InsurancePolicy,
+  Order,
   Patient,
   Payer,
   PrismaClient,
   Provider,
   StaffMember,
   StaffRole,
+  Visit,
+  VisitNote,
 } from '@wardline/db';
 
 let counter = 0;
@@ -236,6 +240,98 @@ export function factories(prisma: PrismaClient) {
           startsAt,
         },
       });
+    },
+
+    /**
+     * The visit of an appointment, written straight to the table. It is open unless the test
+     * says `completed`. The appointment is left as it is: make it `checked_in` or `completed`
+     * to match, when the test looks at both.
+     */
+    async visit(
+      appointment: Pick<
+        Appointment,
+        'id' | 'clinicGroupId' | 'patientId' | 'clinicId' | 'providerId'
+      >,
+      data: Partial<Pick<Visit, 'status' | 'openedAt' | 'completedAt' | 'version'>> & {
+        serviceCodes?: { code: string; quantity: number }[];
+      } = {},
+    ) {
+      return prisma.visit.create({
+        data: {
+          clinicGroupId: appointment.clinicGroupId,
+          patientId: appointment.patientId,
+          appointmentId: appointment.id,
+          clinicId: appointment.clinicId,
+          providerId: appointment.providerId,
+          // The database wants a moment of completion on every completed row, and on no other.
+          completedAt: data.status === 'completed' ? new Date() : null,
+          ...data,
+        },
+      });
+    },
+
+    /** A note on a visit, written straight to the table. A draft unless the test says `signed`. */
+    async visitNote(
+      visit: Pick<Visit, 'id' | 'clinicGroupId'>,
+      author: Pick<Account, 'id'>,
+      data: Partial<Pick<VisitNote, 'kind' | 'body' | 'status' | 'signedAt' | 'amendsNoteId'>> = {},
+    ) {
+      return prisma.visitNote.create({
+        data: {
+          clinicGroupId: visit.clinicGroupId,
+          visitId: visit.id,
+          authorAccountId: author.id,
+          kind: 'progress',
+          body: 'Seen in a test.',
+          signedAt: data.status === 'signed' ? new Date() : null,
+          ...data,
+        },
+      });
+    },
+
+    /**
+     * An order of a visit with one line, written straight to the table: a draft prescription
+     * unless the test says otherwise. The line is written while the order is a draft, because
+     * the database lets nobody add one later.
+     */
+    async order(
+      visit: Pick<Visit, 'id' | 'clinicGroupId' | 'patientId' | 'clinicId'>,
+      author: Pick<Account, 'id'>,
+      { kind = 'prescription', status = 'draft' }: Partial<Pick<Order, 'kind' | 'status'>> = {},
+    ) {
+      const { clinicGroupId, patientId, clinicId } = visit;
+      const order = await prisma.order.create({
+        data: {
+          clinicGroupId,
+          visitId: visit.id,
+          patientId,
+          clinicId,
+          kind,
+          orderedByAccountId: author.id,
+        },
+      });
+      const line = { clinicGroupId, orderId: order.id, position: 0 };
+      if (kind === 'prescription') {
+        await prisma.prescriptionItem.create({
+          data: {
+            ...line,
+            medication: 'Test medication',
+            directions: 'As typed in a test',
+            quantity: 'One box',
+            refills: 'None',
+          },
+        });
+      } else {
+        await prisma.labOrderItem.create({ data: { ...line, test: 'Test panel' } });
+      }
+      if (status === 'draft') return order;
+      const by = author.id;
+      // The database wants the signature and the cancellation named exactly when they happened.
+      const data =
+        status === 'cancelled'
+          ? { cancelledAt: new Date(), cancelledByAccountId: by, cancelledReason: 'In a test' }
+          : { signedAt: new Date(), signedByAccountId: by };
+      return prisma.order.update({ where: { id: order.id }, data: { status, ...data } });
     },
   };
 }

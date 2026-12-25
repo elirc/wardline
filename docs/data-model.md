@@ -154,15 +154,26 @@ erDiagram
   one that should never have been entered gets `deleted_at`. Two policies of one priority
   never cover the same day, so each day has at most one policy to bill first.
 - `care_team_members`: the staff who keep access when a patient is restricted.
-- `visits`: `status` (`open`, `completed`), `opened_at`, `completed_at`. One per appointment.
-- `visit_notes`: `kind`, `body`, `status` (`draft`, `signed`), `signed_at`, `amends_note_id`.
+- `visits`: `status` (`open`, `completed`), `opened_at`, `completed_at`, `service_codes`,
+  `version`. One per appointment, opened once the appointment is checked in. The clinic and
+  the provider are copied from the appointment, which never changes them. `service_codes` is
+  `[{ code, quantity }]` as the physician sent it when completing, each code once. Records
+  does not check the codes against Billing's price list. Completing takes the appointment's
+  row lock and then the visit's, after any provider's
+  ([ADR 5](adr/0005-booking-and-time.md)), and writes the visit, the appointment, the history,
+  the audit entries and `visit.completed` in one transaction.
+- `visit_notes`: `kind` (`intake`, `progress`, `procedure`), `body`, `status` (`draft`,
+  `signed`), `author_account_id`, `signed_at`, `amends_note_id`, `version`. A trigger refuses
+  every change to a signed row. Completing a visit needs one signed note.
 - `attachments`: file name, type, size, `sha256`, `storage_key`. The file is on a volume, and
   downloads go through the API so that they are checked and audited.
 - `allergies`: `substance`, `reaction` and `severity` as entered by staff. Nothing compares
   them with prescriptions.
 - `patient_record_versions`: `entity_type`, `entity_id`, `field_group`, `before`, `after`,
   `changed_by`. Written in the same transaction as the change. `before` and `after` hold only
-  the fields that changed. Rows are only added.
+  the fields that changed. Rows are only added. Opening and completing a visit are kept here
+  too, under the group `visits` with the visit as the entity, and shown to those who hold
+  `visit:read`.
 
 ## Orders
 
@@ -174,11 +185,19 @@ erDiagram
   orders ||--o{ lab_results : returns
 ```
 
-- `orders`: `kind` (`prescription`, `lab`), `ordered_by`, `signed_by`, `status`, `partner_ref`.
+- `orders`: `kind` (`prescription`, `lab`), `status`, `version`, who ordered, signed and
+  cancelled it and when, `cancelled_reason`, and `partner_ref` once the pharmacy or the lab has
+  answered. `patient_id` and `clinic_id` are copied from the visit, which never changes them.
 - `prescription_items`: medication, directions, quantity and refills as free text.
+- `lab_order_items`: the test and a note, as free text. Both kinds of line keep their
+  `position` on the order.
+- Nothing reads a line. While an order is a draft its lines can be replaced, kind included.
+  From the signature on they stay as they are: a trigger refuses any change to the lines of
+  an order that is not a draft.
 - `lab_results`: `value_text`, `unit_text` and `reference_text` exactly as the lab sent them,
   plus `reported_at`, `released_at`, `released_by` and `superseded_by_id`. A corrected result
   is a new row.
+- Orders and results are never deleted. The application's role cannot remove them.
 
 ```mermaid
 stateDiagram-v2
@@ -192,6 +211,10 @@ stateDiagram-v2
   acknowledged --> cancelled
   completed --> [*]
 ```
+
+A draft is signed or cancelled through the API, by a physician. The other arrows are the
+partner's answers, and the cancellation of an acknowledged order, which has to reach the
+partner. They come with sending (WL-42).
 
 ## Billing
 
