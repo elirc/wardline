@@ -15,7 +15,7 @@ import {
 import type { Db } from '@wardline/db';
 import type { EventType } from '@wardline/events';
 import type { Permission } from '@wardline/permissions';
-import { dayBounds } from '@wardline/time';
+import { dayBounds, localDateAt } from '@wardline/time';
 import { PatientAccess, type PatientGrant } from '../patients';
 import { AuditService, type AuditAction } from '../../platform/audit';
 import type { TenantContext } from '../../platform/context';
@@ -68,7 +68,7 @@ interface StatusChange {
   cancelledReason?: string;
   event?: Extract<EventType, 'appointment.cancelled' | 'appointment.no-show'>;
   /** A rule of this change alone, checked with the row lock held. */
-  check?(appointment: LockedAppointment): void;
+  check?(appointment: LockedAppointment, timeZone: string): void;
 }
 
 /** Books appointments, moves them, and follows them to the day. */
@@ -265,6 +265,64 @@ export class AppointmentsService {
     });
   }
 
+  /**
+   * The patient has arrived. From the first moment of the appointment's day at the clinic, and
+   * also after its start. Nothing takes a check-in back, so the day before is refused: it is
+   * most likely the wrong row.
+   */
+  checkIn(ctx: TenantContext, appointmentId: string, now = new Date()): Promise<Appointment> {
+    return this.change(ctx, appointmentId, {
+      permission: 'appointment:check-in',
+      to: 'checked_in',
+      check: ({ startsAt }, timeZone) => {
+        const day = dayBounds(localDateAt(startsAt, timeZone), timeZone);
+        if (now < day.start) throw unprocessable(schedulingProblem.tooEarlyToCheckIn);
+      },
+    });
+  }
+
+  /**
+   * For Records, which opens and completes the visit of an appointment. Takes the row lock in
+   * the caller's transaction and says where the appointment stands. It checks no access and
+   * writes no audit entry: the caller checks its own permission on the patient, and records
+   * what it does. Whoever also locks a visit takes this lock first.
+   */
+  async hold(ctx: TenantContext, tx: Db, appointmentId: string): Promise<LockedAppointment> {
+    if (!this.db.inTransaction(tx)) throw new Error('hold needs the transaction of the change');
+    const locked = await lockAppointment(tx, ctx.clinicGroupId, appointmentId);
+    if (!locked) throw notFound('appointment');
+    return locked;
+  }
+
+  /**
+   * The visit of a checked-in appointment was completed, so the appointment is too. Runs in
+   * the transaction that completes the visit, and shares its fate. The caller passes the
+   * appointment it already locked with `hold`, so the lock is taken once and the type says it
+   * was taken first. Records has checked `visit:complete`, which is also what the audit entry
+   * here is called.
+   */
+  async complete(
+    ctx: TenantContext,
+    tx: Db,
+    locked: LockedAppointment,
+    audit: PatientGrant['audit'],
+  ): Promise<void> {
+    if (!canBecome(locked.status, 'completed')) {
+      throw conflict(schedulingProblem.invalidTransition);
+    }
+    await tx.appointment.update({
+      where: { id: locked.id, clinicGroupId: ctx.clinicGroupId },
+      data: { status: 'completed', version: { increment: 1 } },
+    });
+    await this.audit.record(ctx, tx, {
+      action: 'visit:complete',
+      resourceType: 'appointment',
+      resourceId: locked.id,
+      ...audit,
+      clinicId: locked.clinicId,
+    });
+  }
+
   /** One appointment, for a person to look at. The read is recorded. */
   async read(ctx: TenantContext, appointmentId: string): Promise<Appointment> {
     const db = this.db.for(ctx);
@@ -401,7 +459,7 @@ export class AppointmentsService {
         return toAppointment(current);
       }
       if (!canBecome(locked.status, to)) throw conflict(schedulingProblem.invalidTransition);
-      check?.(locked);
+      check?.(locked, row.clinic.timeZone);
 
       const changed = await tx.appointment.update({
         where: { id: appointmentId, clinicGroupId },

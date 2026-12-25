@@ -21,6 +21,7 @@ export interface EventPayloads {
   'appointment.rescheduled': AppointmentEvent & { previous: AppointmentPlace };
   'appointment.cancelled': AppointmentEvent;
   'appointment.no-show': AppointmentEvent;
+  'visit.completed': VisitCompleted;
 }
 
 /** Where and when an appointment is. Moments are ISO strings in UTC. */
@@ -36,6 +37,31 @@ export type AppointmentPlace = {
  * twice, so a consumer that needs the status asks Scheduling for it.
  */
 export type AppointmentEvent = AppointmentPlace & { patientId: string; clinicId: string };
+
+/** One service of a visit. The code is as the physician sent it, in upper case. */
+export type ServiceCodeLine = { code: string; quantity: number };
+
+/**
+ * A physician closed a visit, and its appointment is completed. `serviceCodes` has each code
+ * once and may be empty. Records does not know the price list, so a consumer has to expect a
+ * code that it does not know.
+ *
+ * Three moments, and they can be days apart: `appointmentStartsAt` is the date of service and
+ * is what a claim is dated by, so that it reaches the policy in force on that day. `openedAt`
+ * is when the clinician opened the visit, and `completedAt` when they closed it; a visit seen
+ * on Friday may be written up on Monday. Do not date a claim by either of those.
+ */
+export type VisitCompleted = {
+  visitId: string;
+  appointmentId: string;
+  clinicId: string;
+  patientId: string;
+  providerId: string;
+  serviceCodes: ServiceCodeLine[];
+  appointmentStartsAt: string;
+  openedAt: string;
+  completedAt: string;
+};
 
 export type EventType = keyof EventPayloads;
 

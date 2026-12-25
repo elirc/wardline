@@ -12,6 +12,7 @@ model Provider {
   availability ProviderAvailability[]
   exceptions   AvailabilityException[]
   appointments Appointment[]
+  visits       Visit[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, staffMemberId])
@@ -132,6 +133,8 @@ model Appointment {
   rescheduledFrom Appointment?    @relation("AppointmentMove", fields: [clinicGroupId, rescheduledFromId], references: [clinicGroupId, id], onDelete: Restrict)
   rescheduledTo   Appointment?    @relation("AppointmentMove")
   reminders       Reminder[]
+  /// What happened at the clinic, once a clinician has opened it. Records owns the row.
+  visit           Visit?
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, rescheduledFromId])
