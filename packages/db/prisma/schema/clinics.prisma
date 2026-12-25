@@ -67,6 +67,8 @@ model Clinic {
   availabilityExceptions AvailabilityException[]
   appointments           Appointment[]
 
+  messageThreads MessageThread[]
+
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, name])
   @@map("clinics")

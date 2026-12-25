@@ -241,7 +241,14 @@ A patient's balance is always summed from statements and payments, never stored.
   and IDs for the few actions that need it, such as `{ change: 'given', role, clinicId }`.
   Partitioned by month, and the application's
   database role can only insert and select.
-- `message_threads`, `messages`: between one patient and a clinic's care team.
+- `message_threads`: one patient, one clinic where the patient is registered, a `subject`, and
+  `status` (`open`, `closed`). Four counters say how many messages each side sent and how many
+  of the other side's it has been shown. They change only in the transaction that adds or
+  shows the messages, and what is unread is their difference.
+- `messages`: `position` (1, 2, 3 in its thread, without gaps), `sender` (`patient`,
+  `care_team`), `sender_account_id`, `body`, `sent_at`. Rows are only added, and the
+  application's database role cannot change or delete them. The subject and the body are in
+  these two tables and nowhere else: not in a log, an event or an audit entry.
 - `notifications`: in-app.
 - `message_deliveries`: one row per attempt to send an email or an SMS to a patient, with the
   channel, the attempt's number, `sent` or `failed`, and the reminder it was for. It holds
@@ -273,6 +280,8 @@ These indexes support the busiest screens. The schema has the rest.
 | A provider's overlapping bookings | `appointments (clinic_group_id, provider_id, starts_at)` where not cancelled |
 | Patient by name | Trigram index on the lower-cased full name |
 | Patient by date of birth | `patients (clinic_group_id, date_of_birth)` |
+| A patient's threads, newest activity first | `message_threads (clinic_group_id, patient_id, last_message_at desc, id desc)` |
+| A clinic's threads, newest activity first | `message_threads (clinic_group_id, clinic_id, last_message_at desc, id desc)` |
 | Who opened this record | `audit_events (clinic_group_id, patient_id, occurred_at desc)` |
 | Unpublished events | `outbox_events (occurred_at)` where `published_at is null` |
 | Reminders that are due | `reminders (send_at, id)` where `status = 'pending'` |

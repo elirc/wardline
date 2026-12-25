@@ -164,6 +164,16 @@ their names in `withheld`.
 | `break-glass:review` | - | - | - | - | clinic | - | - | no |
 | `audit-event:search` | - | - | - | - | clinic | group | - | no |
 
+- A thread is between one patient and the care team of one clinic where the patient is
+  registered. The patient starts it. For staff, `clinic` on the message rows means the clinic
+  of the thread, and the patient has to be within their reach as well. Reaching the patient
+  through another clinic is not enough.
+- The care team reads as one: when a physician or a nurse opens a thread, it is read for all
+  of them. Every opening is in the audit log, and so is every list, with the threads it showed.
+- Closing a thread needs `message:send` and is for staff. The audit log names it
+  `message-thread:close`. A closed thread takes no more messages from either side.
+- Patients use the `/portal/threads` routes and staff the `/threads` routes. Each side is
+  refused on the other's routes, though both hold the two permissions.
 - System admins see patients in the audit log by ID only.
 - Nobody can review their own break-glass grant, whatever roles they hold.
 

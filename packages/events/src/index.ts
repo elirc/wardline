@@ -21,6 +21,17 @@ export interface EventPayloads {
   'appointment.rescheduled': AppointmentEvent & { previous: AppointmentPlace };
   'appointment.cancelled': AppointmentEvent;
   'appointment.no-show': AppointmentEvent;
+  /**
+   * A message arrived in a thread, the first one included. It says who has something to read
+   * and never what: a consumer that tells somebody says only that a message is waiting.
+   */
+  'message.sent': {
+    threadId: string;
+    messageId: string;
+    patientId: string;
+    clinicId: string;
+    from: 'patient' | 'care_team';
+  };
 }
 
 /** Where and when an appointment is. Moments are ISO strings in UTC. */

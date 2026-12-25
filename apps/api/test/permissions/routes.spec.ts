@@ -73,6 +73,18 @@ const ROUTES: Record<string, Access> = {
   // The matrix has no row of its own for these two. Its notes on scheduling give each a permission.
   'POST /api/v1/appointments/:id/confirm': 'appointment:book',
   'POST /api/v1/appointments/:id/no-show': 'appointment:check-in',
+
+  // A patient holds both permissions for their own threads. The portal routes serve only the
+  // patient who is signed in, and the others only staff: the service refuses the other side.
+  'GET /api/v1/portal/threads': 'message:read',
+  'POST /api/v1/portal/threads': 'message:send',
+  'GET /api/v1/portal/threads/:id': 'message:read',
+  'POST /api/v1/portal/threads/:id/messages': 'message:send',
+  'GET /api/v1/threads': 'message:read',
+  'GET /api/v1/threads/:id': 'message:read',
+  'POST /api/v1/threads/:id/messages': 'message:send',
+  // The matrix has no row of its own for closing. Its notes on messages give it a permission.
+  'POST /api/v1/threads/:id/close': 'message:send',
 };
 
 const GROUP = '0197a5b0-0000-7000-8000-0000000000a1';
