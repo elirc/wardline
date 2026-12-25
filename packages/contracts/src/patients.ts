@@ -11,6 +11,10 @@ export const patientFieldGroup = z.enum([
 ]);
 export type PatientFieldGroup = z.infer<typeof patientFieldGroup>;
 
+/** The parts of a patient's history: the field groups, and the opening and completing of visits. */
+export const patientHistoryGroup = z.enum([...patientFieldGroup.options, 'visits']);
+export type PatientHistoryGroup = z.infer<typeof patientHistoryGroup>;
+
 export const patientStatus = z.enum(['active', 'inactive']);
 export type PatientStatus = z.infer<typeof patientStatus>;
 
@@ -264,14 +268,19 @@ export const payersQuery = pageQuery;
 // GET /patients/:id/history
 
 /** The kinds of row that make up a record, and that its history tells apart. */
-export const patientRecordEntity = z.enum(['patient', 'patient-contact', 'insurance-policy']);
+export const patientRecordEntity = z.enum([
+  'patient',
+  'patient-contact',
+  'insurance-policy',
+  'visit',
+]);
 export type PatientRecordEntity = z.infer<typeof patientRecordEntity>;
 
 /** One change to one row. `before` and `after` hold only the fields that changed. */
 export const patientRecordChange = z.object({
   id,
-  fieldGroup: patientFieldGroup,
-  /** The row that changed. For a policy, `entityId` is the `id` that the record shows. */
+  fieldGroup: patientHistoryGroup,
+  /** The row that changed. For a policy or a visit, `entityId` is the `id` that its routes show. */
   entityType: patientRecordEntity,
   entityId: id,
   /** Which contact changed. Only there for a contact, because the record shows no contact IDs. */
@@ -290,7 +299,7 @@ export type PatientRecordChange = z.infer<typeof patientRecordChange>;
 
 /** Newest first. Changes to the groups in `withheld` are left out. */
 export const patientHistoryResponse = page(patientRecordChange).extend({
-  withheld: z.array(patientFieldGroup),
+  withheld: z.array(patientHistoryGroup),
 });
 export type PatientHistoryResponse = z.infer<typeof patientHistoryResponse>;
 export const patientHistoryQuery = pageQuery;

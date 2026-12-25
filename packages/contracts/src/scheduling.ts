@@ -37,6 +37,8 @@ export const schedulingProblem = {
   exceptionInThePast: 'exception-in-the-past',
   /** 422: a no-show cannot be recorded before the appointment starts. */
   notStartedYet: 'not-started-yet',
+  /** 422: a patient is checked in on the day of the appointment at the clinic, not before. */
+  tooEarlyToCheckIn: 'too-early-to-check-in',
 } as const;
 
 const DAY_MS = 86_400_000;

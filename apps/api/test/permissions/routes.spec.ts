@@ -73,6 +73,14 @@ const ROUTES: Record<string, Access> = {
   // The matrix has no row of its own for these two. Its notes on scheduling give each a permission.
   'POST /api/v1/appointments/:id/confirm': 'appointment:book',
   'POST /api/v1/appointments/:id/no-show': 'appointment:check-in',
+  'POST /api/v1/appointments/:id/check-in': 'appointment:check-in',
+
+  'POST /api/v1/visits': 'visit:open',
+  'GET /api/v1/visits/:id': 'visit:read',
+  'POST /api/v1/visits/:id/complete': 'visit:complete',
+  'GET /api/v1/patients/:id/visits': 'visit:read',
+  // Whoever may read an appointment may ask whether it has a visit (see "Visits and notes").
+  'GET /api/v1/appointments/:id/visit': 'appointment:read',
 };
 
 const GROUP = '0197a5b0-0000-7000-8000-0000000000a1';

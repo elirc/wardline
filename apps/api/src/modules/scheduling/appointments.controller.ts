@@ -78,6 +78,13 @@ export class AppointmentsController {
     return this.appointments.confirm(ctx, id);
   }
 
+  @RequirePermission('appointment:check-in')
+  @Post(':id/check-in')
+  @HttpCode(200)
+  checkIn(@Ctx() ctx: TenantContext, @IdParam() id: string): Promise<Appointment> {
+    return this.appointments.checkIn(ctx, id);
+  }
+
   // Recording who came and who did not is the work of the people who check patients in.
   @RequirePermission('appointment:check-in')
   @Post(':id/no-show')
