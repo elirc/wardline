@@ -21,6 +21,20 @@ export interface EventPayloads {
   'appointment.rescheduled': AppointmentEvent & { previous: AppointmentPlace };
   'appointment.cancelled': AppointmentEvent;
   'appointment.no-show': AppointmentEvent;
+  /**
+   * A slot that came free is held out to someone on the waiting list until `expiresAt`. Ask
+   * Scheduling whether the offer is still open before acting on it late.
+   */
+  'waitlist.offer-made': {
+    offerId: string;
+    entryId: string;
+    patientId: string;
+    clinicId: string;
+    providerId: string;
+    startsAt: string;
+    endsAt: string;
+    expiresAt: string;
+  };
 }
 
 /** Where and when an appointment is. Moments are ISO strings in UTC. */

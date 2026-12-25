@@ -126,6 +126,10 @@ their names in `withheld`.
   `appointment:confirm` and `appointment:no-show`.
 - Once its start has passed, an appointment can no longer be cancelled, moved or confirmed,
   by staff or by the patient. It is checked in, or recorded as a no-show.
+- `waitlist:manage` covers the list and the answers to its offers. Staff manage the list of
+  their clinic and answer for a patient. A patient joins for a type that can be booked online,
+  and sees and answers only what is their own. An accepted offer is written to the audit log
+  as `appointment:book`.
 - A physician changes their own hours and exceptions, at clinics where they are a physician.
   An exception for all clinics (`allClinics`) is the provider's own to enter, wherever they
   work. Anyone else needs `availability:update` at every clinic where the provider is a

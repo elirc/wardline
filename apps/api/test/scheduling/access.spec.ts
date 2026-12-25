@@ -17,6 +17,11 @@ interface Fixture {
   appointmentId: string;
   /** One of hers that began an hour ago. */
   startedId: string;
+  /** A second type, which Nora does not wait for yet. */
+  otherTypeId: string;
+  /** Nora's place on the north clinic's waiting list, with an offer that is still open. */
+  entryId: string;
+  offerId: string;
 }
 
 interface Route {
@@ -178,6 +183,43 @@ const ROUTES: Route[] = [
     status: 200,
     call: (http, { startedId }) => http.post(`/api/v1/appointments/${startedId}/no-show`),
   },
+  {
+    name: 'POST /waitlist',
+    permission: 'waitlist:manage',
+    status: 201,
+    call: (http, { w, otherTypeId }) =>
+      http.post('/api/v1/waitlist').send({
+        patientId: w.patient.id,
+        clinicId: w.north.id,
+        typeId: otherTypeId,
+        earliest: w.monday,
+        latest: addDays(w.monday, 14),
+      }),
+  },
+  {
+    name: 'GET /waitlist',
+    permission: 'waitlist:manage',
+    status: 200,
+    call: (http, { w }) => http.get(`/api/v1/waitlist?clinicId=${w.north.id}`),
+  },
+  {
+    name: 'DELETE /waitlist/:id',
+    permission: 'waitlist:manage',
+    status: 204,
+    call: (http, { entryId }) => http.delete(`/api/v1/waitlist/${entryId}`),
+  },
+  {
+    name: 'POST /waitlist-offers/:id/accept',
+    permission: 'waitlist:manage',
+    status: 201,
+    call: (http, { offerId }) => http.post(`/api/v1/waitlist-offers/${offerId}/accept`),
+  },
+  {
+    name: 'POST /waitlist-offers/:id/decline',
+    permission: 'waitlist:manage',
+    status: 200,
+    call: (http, { offerId }) => http.post(`/api/v1/waitlist-offers/${offerId}/decline`),
+  },
 ];
 
 const CASES = ROUTES.flatMap((route) => ROLES.map((role) => [route.name, role, route] as const));
@@ -203,8 +245,33 @@ describe('scheduling routes and the permissions matrix', () => {
         reason: 'Conference',
       },
     });
+    const other = await t.make.appointmentType(w.group, { minutes: 20, patientBookable: true });
+    const entry = await t.prisma.waitlistEntry.create({
+      data: {
+        clinicGroupId: w.group.id,
+        patientId: w.patient.id,
+        clinicId: w.north.id,
+        typeId: type.id,
+        earliest: new Date(w.monday),
+        latest: new Date(addDays(w.monday, 14)),
+      },
+    });
+    const offered = new Date(later(w, '14:00'));
+    const offer = await t.prisma.waitlistOffer.create({
+      data: {
+        clinicGroupId: w.group.id,
+        entryId: entry.id,
+        providerId: w.provider.id,
+        startsAt: offered,
+        endsAt: new Date(offered.getTime() + 20 * 60_000),
+        expiresAt: new Date(Date.now() + 30 * 60_000),
+      },
+    });
     return {
       w,
+      otherTypeId: other.id,
+      entryId: entry.id,
+      offerId: offer.id,
       typeId: type.id,
       exceptionId: exception.id,
       appointmentId: appointment.id,
@@ -220,6 +287,8 @@ describe('scheduling routes and the permissions matrix', () => {
     exceptions: await t.prisma.availabilityException.count({ where: { deletedAt: null } }),
     types: await t.prisma.appointmentType.findMany({ orderBy: { id: 'asc' } }),
     appointments: await t.prisma.appointment.findMany({ orderBy: { id: 'asc' } }),
+    waiting: await t.prisma.waitlistEntry.findMany({ orderBy: { id: 'asc' } }),
+    offers: await t.prisma.waitlistOffer.findMany({ orderBy: { id: 'asc' } }),
   });
 
   beforeAll(async () => {

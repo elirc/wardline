@@ -37,6 +37,10 @@ export const schedulingProblem = {
   exceptionInThePast: 'exception-in-the-past',
   /** 422: a no-show cannot be recorded before the appointment starts. */
   notStartedYet: 'not-started-yet',
+  /** 409: the patient already waits for this type at this clinic. */
+  alreadyWaiting: 'already-waiting',
+  /** 409: the offer was answered before, was withdrawn, or has run out. */
+  offerNotOpen: 'offer-not-open',
 } as const;
 
 const DAY_MS = 86_400_000;
@@ -399,3 +403,76 @@ export const exceptionCreated = availabilityException.extend({
   appointments: z.array(scheduledAppointment),
 });
 export type ExceptionCreated = z.infer<typeof exceptionCreated>;
+
+/**
+ * POST /waitlist puts a patient on a clinic's waiting list for one appointment type. The
+ * dates are the clinic's, both included: a slot that comes free on one of them can be offered.
+ * Without a provider, any provider will do.
+ */
+export const joinWaitlist = z
+  .object({
+    patientId: id,
+    clinicId: id,
+    typeId: id,
+    providerId: id.optional(),
+    earliest: localDate,
+    latest: localDate,
+  })
+  .refine(({ earliest, latest }) => earliest <= latest, {
+    path: ['latest'],
+    message: 'Must not be before the earliest date',
+  });
+export type JoinWaitlist = z.infer<typeof joinWaitlist>;
+
+export const waitlistOfferStatus = z.enum([
+  'offered',
+  'accepted',
+  'declined',
+  'expired',
+  /** The entry was taken off the list while the offer was open. */
+  'withdrawn',
+]);
+export type WaitlistOfferStatus = z.infer<typeof waitlistOfferStatus>;
+
+/** A slot that came free and is held out to one person on the list until `expiresAt`. */
+export const waitlistOffer = z.object({
+  id,
+  entryId: id,
+  clinicId: id,
+  /** The clinic's IANA zone, which `localDate` and `localTime` are in. */
+  timeZone: z.string(),
+  providerId: id,
+  startsAt: instant,
+  endsAt: instant,
+  localDate,
+  localTime,
+  expiresAt: instant,
+  status: waitlistOfferStatus,
+});
+export type WaitlistOffer = z.infer<typeof waitlistOffer>;
+
+export const waitlistEntry = z.object({
+  id,
+  clinicId: id,
+  patient: z.object({ id, name: z.string(), recordNumber: z.string() }),
+  typeId: id,
+  providerId: id.nullable(),
+  earliest: localDate,
+  latest: localDate,
+  /** The list is in this order: whoever has waited longest is offered a slot first. */
+  createdAt: instant,
+  /** The offer that waits for an answer, if there is one. */
+  offer: waitlistOffer.nullable(),
+});
+export type WaitlistEntry = z.infer<typeof waitlistEntry>;
+
+/** GET /waitlist. Staff see the clinic's list. A patient sees their own entries there. */
+export const waitlistQuery = z.object({ clinicId: id });
+export type WaitlistQuery = z.infer<typeof waitlistQuery>;
+
+export const waitlist = z.object({ items: z.array(waitlistEntry) });
+export type Waitlist = z.infer<typeof waitlist>;
+
+// DELETE /waitlist/:id answers 204, and withdraws an offer that is still open.
+// POST /waitlist-offers/:id/accept takes no body and answers 201 with the appointment.
+// POST /waitlist-offers/:id/decline takes no body and answers with the offer.

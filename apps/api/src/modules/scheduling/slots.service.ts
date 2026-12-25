@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { schedulingProblem, type SlotList, type SlotsQuery } from '@wardline/contracts';
-import { dayBounds } from '@wardline/time';
+import { schedulingProblem, type Slot, type SlotList, type SlotsQuery } from '@wardline/contracts';
+import type { Db } from '@wardline/db';
+import { dayBounds, localDateAt, type LocalDate } from '@wardline/time';
 import type { TenantContext } from '../../platform/context';
 import { Database } from '../../platform/database';
 import { forbidden, notFound, unprocessable } from '../../platform/problem';
@@ -8,7 +9,7 @@ import { grantOf, reaches } from './access';
 import { endFromDbTime, fromDbDate, fromDbTime, toDbDate } from './columns';
 import { Directory } from './directory';
 import { placesTaken } from './scheduling.sql';
-import { openSlots } from './slots';
+import { openSlots, type SlotSearch } from './slots';
 
 /** Finds the times that can still be booked. */
 @Injectable()
@@ -41,6 +42,50 @@ export class SlotsService {
       if (!provider) throw notFound('provider');
     }
 
+    const range = { clinicId, providerId, from, to, minutes: type.minutes };
+    const found = await this.gather(ctx, db, zone, range, now);
+    return { timeZone: zone, items: openSlots(found) };
+  }
+
+  /**
+   * The open slot of this length that starts at this moment with this provider, or null when
+   * the time is not free. It is the same search as the list, for the one day, so the two never
+   * disagree. `capacity` is how many appointments the provider's hours allow at that time.
+   */
+  async find(
+    ctx: TenantContext,
+    db: Db,
+    wanted: { clinicId: string; providerId: string; minutes: number; startsAt: Date },
+    now = new Date(),
+  ): Promise<(Slot & { capacity: number }) | null> {
+    const { clinicId, providerId, minutes } = wanted;
+    const zone = await this.directory.zoneOf(ctx, db, clinicId);
+    const date = localDateAt(wanted.startsAt, zone);
+    const range = { clinicId, providerId, from: date, to: date, minutes };
+    const found = await this.gather(ctx, db, zone, range, now);
+    const startsAt = wanted.startsAt.toISOString();
+    const at = (slots: Slot[]) => slots.find((slot) => slot.startsAt === startsAt);
+    const slot = at(openSlots(found));
+    // With nothing booked, the places left are all the places there are.
+    const empty = at(openSlots({ ...found, booked: [] }));
+    return slot && empty ? { ...slot, capacity: empty.placesLeft } : null;
+  }
+
+  /** Reads everything that decides which slots are open at a clinic on some days. */
+  private async gather(
+    ctx: TenantContext,
+    db: Db,
+    zone: string,
+    range: {
+      clinicId: string;
+      providerId?: string;
+      from: LocalDate;
+      to: LocalDate;
+      minutes: number;
+    },
+    now: Date,
+  ): Promise<SlotSearch> {
+    const { clinicId, providerId, from, to, minutes } = range;
     const rows = await db.providerAvailability.findMany({
       where: {
         clinicId,
@@ -76,37 +121,24 @@ export class SlotsService {
     const working = new Map(
       providers.map(({ id, staffMemberId }) => [id, periods.get(staffMemberId) ?? []]),
     );
-    const range = { start: dayBounds(from, zone).start, end: dayBounds(to, zone).end };
+    const span = { start: dayBounds(from, zone).start, end: dayBounds(to, zone).end };
     const exceptions = await db.availabilityException.findMany({
       where: {
         // One that is for another clinic only does not count here.
         OR: [{ clinicId }, { allClinics: true }],
         providerId: { in: providerIds },
         deletedAt: null,
-        startsAt: { lt: range.end },
-        endsAt: { gt: range.start },
+        startsAt: { lt: span.end },
+        endsAt: { gt: span.start },
       },
       select: { providerId: true, startsAt: true, endsAt: true },
     });
     // Appointments at any clinic count: a provider is one person.
     const booked = await placesTaken(db, ctx.clinicGroupId, providerIds, {
-      startsAt: range.start,
-      endsAt: range.end,
+      startsAt: span.start,
+      endsAt: span.end,
     });
 
-    return {
-      timeZone: zone,
-      items: openSlots({
-        zone,
-        from,
-        to,
-        minutes: type.minutes,
-        now,
-        blocks,
-        working,
-        exceptions,
-        booked,
-      }),
-    };
+    return { zone, from, to, minutes, now, blocks, working, exceptions, booked };
   }
 }
