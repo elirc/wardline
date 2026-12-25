@@ -29,6 +29,8 @@ model AuditEvent {
   /// Names of the field groups shown or changed. Never their values.
   fieldGroups       String[]     @default([]) @map("field_groups")
   breakGlassGrantId String?      @map("break_glass_grant_id") @db.Uuid
+  /// The consent to share across the group that a read relied on.
+  consentId         String?      @map("consent_id") @db.Uuid
   outcome           AuditOutcome @default(allowed)
   requestId         String?      @map("request_id")
   /// What changed, as a flat object of codes and IDs. Never free text or patient data.
@@ -78,4 +80,35 @@ model Consent {
 
   @@index([clinicGroupId, patientId, kind, effectiveAt(sort: Desc), id(sort: Desc)])
   @@map("consents")
+}
+
+/// One clinician's way into one patient's record for an hour, with a stated reason. It allows
+/// reading only. See docs/permissions-matrix.md. The application's database role can add rows
+/// and fill in the review, and cannot change who, whom, why or until when.
+model BreakGlassGrant {
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clinicGroupId   String    @map("clinic_group_id") @db.Uuid
+  /// The clinician. Not a foreign key, like the actor of an audit event.
+  accountId       String    @map("account_id") @db.Uuid
+  patientId       String    @map("patient_id") @db.Uuid
+  /// One of the reasons in @wardline/contracts.
+  reasonCode      String    @map("reason_code")
+  reasonText      String    @map("reason_text")
+  grantedAt       DateTime  @map("granted_at") @db.Timestamptz(3)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// The patient's clinics when the grant was opened. Their admins review it.
+  reviewClinicIds String[]  @default([]) @map("review_clinic_ids") @db.Uuid
+  /// The admin who reviewed it, when, and what they found. Empty until then, and written once.
+  reviewedBy      String?   @map("reviewed_by") @db.Uuid
+  reviewedAt      DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  reviewOutcome   String?   @map("review_outcome")
+  reviewNote      String?   @map("review_note")
+
+  patient Patient @relation(fields: [clinicGroupId, patientId], references: [clinicGroupId, id], onDelete: Restrict)
+
+  // Named here because the generated name is longer than PostgreSQL allows.
+  @@index([clinicGroupId, accountId, patientId, expiresAt(sort: Desc)], map: "break_glass_grants_holder_idx")
+  // The list for review: newest first within the group.
+  @@index([clinicGroupId, id(sort: Desc)])
+  @@map("break_glass_grants")
 }

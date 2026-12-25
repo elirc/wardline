@@ -153,6 +153,8 @@ export class PatientsService {
       id: patient.id,
       status: patient.status,
       version: patient.version,
+      // Not for the patient's own account. See the contract.
+      ...(ctx.actor.kind !== 'patient' && { restricted: patient.restricted }),
       clinics: patient.clinics
         .map(({ clinic }) => clinic)
         .sort((a, b) => a.name.localeCompare(b.name)),

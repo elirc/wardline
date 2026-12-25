@@ -164,7 +164,13 @@ their names in `withheld`.
 | `break-glass:review` | - | - | - | - | clinic | - | - | no |
 | `audit-event:search` | - | - | - | - | clinic | group | - | no |
 
-- System admins see patients in the audit log by ID only.
+- System admins see patients in the audit log by ID only. The search answers with IDs for
+  everyone, and a screen asks the patient routes for a name, which a system admin cannot use.
+- A clinic admin searches about a patient of one of their clinics, and sees everything
+  recorded about that patient. Searching by account, they see what happened at their clinics.
+- A grant is reviewed by an admin of a clinic where the patient was registered when it was
+  opened. If nobody has reviewed it after three days, it is overdue, and any clinic admin of
+  the clinic group may review it. That covers a clinic whose only admin opened the grant.
 - Nobody can review their own break-glass grant, whatever roles they hold.
 
 ## Administration and reports
@@ -205,7 +211,9 @@ Break-glass is for a clinician who needs a record they cannot normally open. It 
 patients registered only at other clinics in the group, and patients marked as restricted.
 
 1. The physician or nurse picks a reason and writes an explanation of at least 20 characters.
-2. A grant opens for one patient and one account, and ends after 60 minutes.
+2. A grant opens for one patient and one account, and ends after 60 minutes. A clinician has
+   one open grant for a patient at a time. A request is refused while one is open, and when
+   the clinician can already read the patient's notes.
 3. While it is open, the rows marked `yes` above work for that patient. It allows reading
    only. It never reaches another clinic group.
 4. Every read under the grant is audited with the grant's ID.
@@ -214,10 +222,12 @@ patients registered only at other clinics in the group, and patients marked as r
 Two situations change the `clinic` rule for clinicians:
 
 - **Sharing consent.** If the patient agreed to share their record across the group,
-  physicians and nurses at any clinic in the group can read it without break-glass.
+  physicians and nurses at any clinic in the group can read it without break-glass. It opens
+  the same rows as break-glass, the ones marked `yes`, and allows reading only.
 - **Restricted patients.** Only physicians and nurses on the patient's care team keep access
   to notes, attachments, allergies, orders and results. The clinic admin who restricts the
-  record names that team. Other clinicians need break-glass, even with sharing consent.
+  record names that team. Other clinicians need break-glass, even with sharing consent. Being
+  on the team gives nobody more than their role at the clinic does.
 
 ## Callers that are not people
 

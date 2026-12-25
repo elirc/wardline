@@ -167,6 +167,13 @@ export const patientRecord = z.object({
   status: patientStatus,
   /** Send it back with an edit. An outdated one gets a 409 `outdated-version`. */
   version: z.number().int(),
+  /**
+   * The clinical parts of a restricted record are open to its care team only. Staff who may
+   * read the record see the flag, as they see its changes in the history. It is left out for
+   * the patient's own account: the flag can be there to protect them or somebody else, and
+   * the portal should not raise the question.
+   */
+  restricted: z.boolean().optional(),
   clinics: z.array(z.object({ id, name: z.string() })),
   identity: patientIdentity.optional(),
   demographics: patientDemographics.optional(),
@@ -314,3 +321,29 @@ export const patientHistoryResponse = page(patientRecordChange).extend({
 });
 export type PatientHistoryResponse = z.infer<typeof patientHistoryResponse>;
 export const patientHistoryQuery = pageQuery;
+
+// GET and PUT /patients/:id/restriction, PUT and DELETE /patients/:id/care-team/:staffMemberId
+
+/**
+ * Whether the record is restricted, and the care team: the staff members who keep access to
+ * its clinical parts while it is. See docs/permissions-matrix.md. Every one of the four
+ * routes answers with this.
+ */
+export const patientRestriction = z.object({
+  restricted: z.boolean(),
+  careTeam: z.array(id),
+  /** The patient's version, as in `patientRecord`. */
+  version: z.number().int(),
+});
+export type PatientRestriction = z.infer<typeof patientRestriction>;
+
+/**
+ * Sets the flag and leaves the care team alone. The team changes one person at a time, with
+ * `PUT` and `DELETE` on `/care-team/:staffMemberId`, so nobody is removed by being left out
+ * of a list, and two admins who work at once both keep their changes.
+ */
+export const setPatientRestrictionRequest = z.object({
+  version: z.number().int(),
+  restricted: z.boolean(),
+});
+export type SetPatientRestrictionRequest = z.infer<typeof setPatientRestrictionRequest>;

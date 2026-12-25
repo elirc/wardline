@@ -18,6 +18,7 @@ const ANA: PatientRecord = {
   id: 'p-1',
   status: 'active',
   version: 3,
+  restricted: false,
   clinics: [{ id: HARBOUR_ID, name: 'Harbour Street' }],
   identity: {
     recordNumber: 'WL-000123',
@@ -432,6 +433,14 @@ describe('the history of a patient', () => {
       'Changes to these parts are not shown to your role: allergies.',
     );
     expect(document.title).toBe('Patient history · Wardline');
+  });
+
+  it('says in words that a record was restricted', async () => {
+    const items = [change('h-1', { before: { restricted: false }, after: { restricted: true } })];
+    start('/patients/p-1/history', {
+      [HISTORY]: () => ({ items, nextCursor: null, withheld: [] }),
+    });
+    expect(await screen.findByText('Restricted to the care team: Yes, was No')).toBeVisible();
   });
 
   it('loads older changes on request', async () => {
