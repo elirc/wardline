@@ -31,7 +31,7 @@ a new row.
 | --- | --- |
 | Patients | `status = inactive`. Duplicates point to the surviving record through `merged_into_id` |
 | Visit notes | Signed notes stay. An amendment is a new row |
-| Attachments, allergies, charges | `status = void` or `entered_in_error`, with who and why |
+| Attachments, allergies, charges | `status = void`, `voided` or `entered_in_error`, with who and why |
 | Appointments | `status = cancelled` |
 | Contacts, insurance policies, payers, availability, appointment types, waitlist entries | Soft delete with `deleted_at`. Normal queries skip these rows |
 | Sessions, password resets, idempotency keys | Really deleted by a nightly job after they expire |
@@ -154,15 +154,26 @@ erDiagram
   one that should never have been entered gets `deleted_at`. Two policies of one priority
   never cover the same day, so each day has at most one policy to bill first.
 - `care_team_members`: the staff who keep access when a patient is restricted.
-- `visits`: `status` (`open`, `completed`), `opened_at`, `completed_at`. One per appointment.
-- `visit_notes`: `kind`, `body`, `status` (`draft`, `signed`), `signed_at`, `amends_note_id`.
+- `visits`: `status` (`open`, `completed`), `opened_at`, `completed_at`, `service_codes`,
+  `version`. One per appointment, opened once the appointment is checked in. The clinic and
+  the provider are copied from the appointment, which never changes them. `service_codes` is
+  `[{ code, quantity }]` as the physician sent it when completing, each code once. Records
+  does not check the codes against Billing's price list. Completing takes the appointment's
+  row lock and then the visit's, after any provider's
+  ([ADR 5](adr/0005-booking-and-time.md)), and writes the visit, the appointment, the history,
+  the audit entries and `visit.completed` in one transaction.
+- `visit_notes`: `kind` (`intake`, `progress`, `procedure`), `body`, `status` (`draft`,
+  `signed`), `author_account_id`, `signed_at`, `amends_note_id`, `version`. A trigger refuses
+  every change to a signed row. Completing a visit needs one signed note.
 - `attachments`: file name, type, size, `sha256`, `storage_key`. The file is on a volume, and
   downloads go through the API so that they are checked and audited.
 - `allergies`: `substance`, `reaction` and `severity` as entered by staff. Nothing compares
   them with prescriptions.
 - `patient_record_versions`: `entity_type`, `entity_id`, `field_group`, `before`, `after`,
   `changed_by`. Written in the same transaction as the change. `before` and `after` hold only
-  the fields that changed. Rows are only added.
+  the fields that changed. Rows are only added. Opening and completing a visit are kept here
+  too, under the group `visits` with the visit as the entity, and shown to those who hold
+  `visit:read`.
 
 ## Orders
 
@@ -209,13 +220,27 @@ erDiagram
   statements ||--o{ payments : "paid by"
 ```
 
-- `service_codes`: Wardline's own invented codes and prices.
-- `charges`: `quantity`, `unit_price_cents`, `amount_cents`, `status`. The price is copied from
-  the service code, so later price changes do not rewrite old bills. Unique per visit, code
-  and source event.
+- `service_codes`: Wardline's own invented codes and prices, one list per clinic group. A
+  price is between nothing and 10,000.00.
+- `charges`: `code`, `quantity`, `unit_price_cents`, `amount_cents`, `status` (`unpriced`,
+  `billable`, `voided`). The price is copied from the service code, so later price changes do
+  not rewrite old bills. The amount is always quantity times price, which the database checks.
+  A code that is not on the price list becomes an `unpriced` charge at nothing, which billing
+  prices or voids. A voided charge keeps its row, with when, who and why. Unique per visit,
+  code and source event. The patient and the clinic are copied from the visit's event.
 - `claims`: `status` (`draft`, `submitted`, `accepted`, `rejected`, `paid`, `denied`),
-  `submitted_at`, `partner_ref`, `billed_cents`, `paid_cents`, `patient_owes_cents`. A corrected
-  claim is a new row with `replaces_claim_id`.
+  `service_date`, `submitted_at`, `partner_ref`, `billed_cents`, `paid_cents`,
+  `patient_owes_cents`. `service_date` is the day of the visit on the clinic's calendar, and the
+  claim goes to the policy that was the patient's primary one on that day. The payer's code and
+  name and the member's numbers are copied from the policy when the claim is made. A visit has
+  one claim that corrects no other. A corrected claim is a new row with `replaces_claim_id`,
+  and a claim is corrected once.
+- `claim_lines`: one charge as one claim carries it, with the code, quantity, price and amount.
+  The line of a draft goes when its charge is voided. The charge stays.
+- `claim_events`: one row for each status a claim reached, with who did it. Rows are only
+  added, and the application's database role cannot change or delete them.
+
+The application's database role cannot delete a service code, a charge or a claim.
 - `statements`: `issued_at`, `due_on`, `total_cents`, `status`.
 - `payments`: `amount_cents` (negative for a refund), `method`, `status`, `idempotency_key`.
 

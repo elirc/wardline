@@ -38,6 +38,23 @@ export interface GroupShape {
   portalLogins?: readonly string[];
 }
 
+/**
+ * What a clinic bills for. The codes and the prices are invented, like every code set here:
+ * they are no real code set, and nobody's real fees. Prices are whole cents.
+ */
+export const PRICE_LIST = [
+  { code: 'OV-10', description: 'Office visit, 10 minutes', unitPriceCents: 6_500 },
+  { code: 'OV-20', description: 'Office visit, 20 minutes', unitPriceCents: 12_500 },
+  { code: 'OV-40', description: 'Office visit, 40 minutes', unitPriceCents: 21_000 },
+  { code: 'NEW-PT', description: 'First visit of a new patient', unitPriceCents: 18_000 },
+  { code: 'VAC.ADMIN', description: 'Giving a vaccine', unitPriceCents: 2_800 },
+  { code: 'VAC.FLU', description: 'Influenza vaccine, one dose', unitPriceCents: 3_500 },
+  { code: 'LAB.DRAW', description: 'Taking a blood sample', unitPriceCents: 1_900 },
+  { code: 'ECG', description: 'Electrocardiogram, recorded at rest', unitPriceCents: 7_400 },
+  { code: 'WOUND.CARE', description: 'Cleaning and dressing a wound', unitPriceCents: 9_200 },
+  { code: 'FORM', description: 'Filling in a form for the patient', unitPriceCents: 2_500 },
+] as const;
+
 /** How much to build. The seed turns this into rows, and invents the people. */
 export interface Shape {
   /** Changing it changes every generated name and ID. */

@@ -40,6 +40,8 @@ model ClinicGroup {
 
   appointmentTypes AppointmentType[]
 
+  serviceCodes ServiceCode[]
+
   @@map("clinic_groups")
 }
 
@@ -66,6 +68,10 @@ model Clinic {
   providerAvailability   ProviderAvailability[]
   availabilityExceptions AvailabilityException[]
   appointments           Appointment[]
+  visits                 Visit[]
+
+  charges Charge[]
+  claims  Claim[]
 
   @@unique([clinicGroupId, id])
   @@unique([clinicGroupId, name])
