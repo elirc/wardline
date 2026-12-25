@@ -50,16 +50,5 @@ export function possibleDuplicates(error: unknown): string[] | undefined {
   return (error.problem as PossibleDuplicateProblem | undefined)?.patientIds ?? [];
 }
 
-/**
- * For every query that reads patient data. Each read is an entry on the audit trail, which
- * should show what a person chose to open. So nothing is fetched because the window got the
- * focus back or the network returned. The version sent with every save is what protects
- * against saving over newer data.
- */
-export const ON_REQUEST_ONLY = {
-  refetchOnWindowFocus: false,
-  refetchOnReconnect: false,
-} as const;
-
 export const patientKey = (id: string) => ['patient', id] as const;
 export const historyKey = (id: string) => ['patient', id, 'history'] as const;
