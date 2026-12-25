@@ -36,6 +36,18 @@ a new row.
 | Contacts, insurance policies, availability, appointment types, waitlist entries | Soft delete with `deleted_at`. Normal queries skip these rows |
 | Sessions, password resets, idempotency keys | Really deleted by a nightly job after they expire |
 
+The nightly job, in detail:
+
+| Row | When it goes | What stays |
+| --- | --- | --- |
+| `sessions` | After `expires_at`, 12 hours from sign-in | A session that was signed out or went idle stays until that same end |
+| `password_resets` | After `expires_at`, used or not | A used link that has not reached its end |
+| Sign-in codes in `mfa_factors` | The code's hash is cleared 12 hours after the code ran out | The row, which an account keeps for good. A code that ran out more recently, because its sign-in may still be open |
+| `idempotency_keys` | With the table, when it arrives | |
+
+Keys of service clients are never deleted, also when they are revoked or past their end. A
+refused request with an old key must still be traced to its client.
+
 ## Identity and clinics
 
 ```mermaid
@@ -69,7 +81,10 @@ erDiagram
   an account with the status `invited` and no password, and gets a link by email to choose
   one. Identity makes and closes the account. Clinics never touches `accounts`.
 - `clinics`: `name`, `time_zone`, `status`.
-- `service_clients`: `key_hash`, `scopes`, `revoked_at`.
+- `service_clients`: `name`, `permissions`, `revoked_at`. The name is unique in the group for
+  good, revoked clients included.
+- `service_client_keys`: `key_hash`, `prefix`, `expires_at`, `revoked_at`, `last_used_at`. A
+  client holds two while a key is being replaced. The raw key is shown once and never stored.
 
 ## Scheduling
 
@@ -220,7 +235,7 @@ A patient's balance is always summed from statements and payments, never stored.
   serves that question: patient, kind, `effective_at` and ID, the last two newest first.
 - `break_glass_grants`: account, patient, `reason_code`, `reason_text`, `granted_at`,
   `expires_at`, `reviewed_by`, `review_outcome`.
-- `audit_events`: who, role, clinic, patient, `action`, `resource_type`, `resource_id`,
+- `audit_events`: who (`actor_account_id` or `actor_client_id`), role, clinic, patient, `action`, `resource_type`, `resource_id`,
   `field_groups`, `break_glass_grant_id`, `outcome`, `request_id`, `occurred_at`. It holds the
   names of fields and never their values. Partitioned by month, and the application's
   database role can only insert and select.

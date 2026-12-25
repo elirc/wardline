@@ -30,6 +30,8 @@ export class ProblemError extends Error {
     readonly fields?: Problem['fields'],
     /** Extra members of the body (RFC 9457, section 3.2). IDs and facts, never input. */
     readonly extensions?: Readonly<Record<string, unknown>>,
+    /** Sent with the answer, such as `Retry-After`. */
+    readonly headers?: Record<string, string>,
   ) {
     super(detail ?? code);
   }
@@ -70,6 +72,7 @@ export class ProblemFilter implements ExceptionFilter {
     const problem = describe(error);
     if (problem.status >= 500) this.logger.error({ err: error, msg: 'request failed' });
     if (response.headersSent) return;
+    if (error instanceof ProblemError && error.headers) response.set(error.headers);
     response
       .status(problem.status)
       .type('application/problem+json')

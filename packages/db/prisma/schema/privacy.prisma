@@ -15,6 +15,8 @@ model AuditEvent {
   clinicGroupId     String       @map("clinic_group_id") @db.Uuid
   /// Empty when the system acted by itself.
   actorAccountId    String?      @map("actor_account_id") @db.Uuid
+  /// The service client that acted, when a key was used and not a session.
+  actorClientId     String?      @map("actor_client_id") @db.Uuid
   actorKind         String       @map("actor_kind")
   actorRoles        String[]     @default([]) @map("actor_roles")
   sessionId         String?      @map("session_id") @db.Uuid

@@ -3,7 +3,7 @@ import { SESSION_COOKIE } from '@wardline/contracts';
 import type { Account, Db, Session } from '@wardline/db';
 import type { ClinicRole, StaffRole } from '@wardline/permissions';
 import { localDateAt } from '@wardline/time';
-import { Authenticator, type AuthenticatedRequest } from '../../platform/access';
+import type { AuthenticatedRequest } from '../../platform/access';
 import type { Actor, TenantContext } from '../../platform/context';
 import { Database } from '../../platform/database';
 import { ProblemError } from '../../platform/problem';
@@ -12,7 +12,7 @@ import { hashToken, newToken } from './secrets';
 const MINUTE = 60_000;
 /** ADR 7. Shared computers are the reason staff get the shorter one. */
 const IDLE_MS = { staff: 15 * MINUTE, operator: 15 * MINUTE, patient: 30 * MINUTE };
-const LIFETIME_MS = 12 * 60 * MINUTE;
+export const SESSION_LIFETIME_MS = 12 * 60 * MINUTE;
 /** `last_seen_at` is written at most this often, so a busy screen is not a write per request. */
 const TOUCH_MS = MINUTE;
 
@@ -53,7 +53,7 @@ export class SessionService {
         clinicGroupId,
         accountId: account.id,
         tokenHash: hashToken(token),
-        expiresAt: new Date(Date.now() + LIFETIME_MS),
+        expiresAt: new Date(Date.now() + SESSION_LIFETIME_MS),
       },
     });
     return { token, sessionId: id };
@@ -145,10 +145,8 @@ export class SessionService {
 
 /** Turns the session cookie into a TenantContext. Roles are read again on every request. */
 @Injectable()
-export class SessionAuthenticator extends Authenticator {
-  constructor(private readonly sessions: SessionService) {
-    super();
-  }
+export class SessionAuthenticator {
+  constructor(private readonly sessions: SessionService) {}
 
   async authenticate(request: AuthenticatedRequest): Promise<TenantContext | null> {
     const session = await this.sessions.find(request.cookies?.[SESSION_COOKIE]);

@@ -2,9 +2,11 @@ import { Controller, Get, VERSION_NEUTRAL } from '@nestjs/common';
 import { Public } from './access';
 import { Database } from './database';
 import { ProblemError } from './problem';
+import { Unlimited } from './rate-limit';
 import { RedisClient } from './redis';
 
 @Public()
+@Unlimited()
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
   constructor(

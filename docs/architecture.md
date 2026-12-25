@@ -85,8 +85,11 @@ sequenceDiagram
 
 1. **Authenticate.** A guard turns the session cookie into a `TenantContext`: account, clinic
    group, clinic roles, session and request ID. Routes require a session unless they are
-   marked public.
-2. **Rate limit.** Counters live in Redis, per account, and per address for sign-in.
+   marked public. An internal service sends a key instead, as `Authorization: Bearer wl_...`,
+   and becomes a `TenantContext` for its service client.
+2. **Rate limit.** Counters live in Redis: per account, per service client, and per address
+   for callers nobody has recognised. A request that is refused in step 1 or 3 is counted too.
+   See [rate limits](#rate-limits).
 3. **Authorise the route.** Each route declares one permission, such as `patient:read`. A
    route without a declaration fails a test and is refused at run time.
 4. **Authorise the row.** The service checks that the row belongs to a clinic the person
@@ -154,6 +157,20 @@ sequenceDiagram
 The physician waits only for the first step. If billing is down, the visit still closes and
 the charges appear when the queue drains.
 
+## Scheduled jobs
+
+A method marked `@Scheduled(name, interval)` runs in the worker, on one worker process at a
+time. A slow run delays the next and never overlaps it. A failed run waits for the next one,
+and a run that died halfway starts again, so every job must be safe to repeat.
+
+| Job | Every | Does |
+| --- | --- | --- |
+| `identity.clean-up` | 24 hours | Deletes sessions and reset links that have run out, and clears old sign-in codes. See [Deleting](data-model.md#deleting) |
+
+A job that deletes works in batches of one short statement, and skips rows that a request
+has locked. There is no quiet hour across the clinics' time zones, so a job has to be
+harmless at any time of day.
+
 ## Time
 
 - Moments are stored as `timestamptz` in UTC.
@@ -179,6 +196,47 @@ API stores each delivery once, answers 202 and processes it in the worker. See
 - Errors follow RFC 9457 (`application/problem+json`) with a stable `code`.
 - Creating a payment or an appointment needs an `Idempotency-Key` header.
 - A row in another clinic group is reported as 404, so its existence is not confirmed.
+
+## Rate limits
+
+Every route is counted, in windows of one minute. Health checks are the exception.
+
+| Caller | Counted by | Requests a minute |
+| --- | --- | --- |
+| A signed-in person | Account | 300 |
+| A service client | Client, whichever key it uses | 600 |
+| Anyone else, also a caller who is turned away | Address, or the /64 for IPv6 | 300 |
+
+Some routes have a lower limit of their own, counted on top of the caller's:
+
+| Route | Limit | Why |
+| --- | --- | --- |
+| Sign-in | 10 a minute per address | Guessing passwords |
+| Asking for a reset link | 5 a minute per address | Filling a mailbox |
+| Patient search | 30 a minute per caller | Paging through results is a way to list every patient |
+
+A route takes a lower limit with `@Limited(...)`. Answers carry `RateLimit-Limit`,
+`RateLimit-Remaining` and `RateLimit-Reset` for the limit that will be reached first. Past a
+limit the answer is 429 `too-many-requests` with `Retry-After` in seconds.
+
+**When Redis is down** requests go through uncounted, and the log says so every ten seconds.
+A clinic that cannot work is worse than a minute without limits. Two limits do not depend
+on Redis: sign-in still locks an account after five failures, and patient search is then
+counted in each API process.
+
+## Service clients
+
+An internal service calls the API with a key. A system admin makes the client, in the clinic
+group it will read, and picks its permissions from the short list in the
+[permissions matrix](permissions-matrix.md#callers-that-are-not-people).
+
+- The key is shown once, in the answer that makes it. The database holds its SHA-256.
+- To replace a key, ask for a new one. Both work during the overlap, 24 hours unless told
+  otherwise, and then the old one ends by itself.
+- One key or the whole client can be revoked at once. A name is never given out again.
+- A key that is unknown, revoked or past its end gets the same 401 `invalid-api-key`.
+- Audit events name the client in `actor_client_id`, also when a route refuses it, and when
+  a key we know has stopped working. A key nobody ever made has no client to name.
 
 ## Sensitive data
 

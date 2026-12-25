@@ -51,7 +51,7 @@ call Scheduling and be called by it.
 
 | Domain | Owner | Owns these tables | Publishes |
 | --- | --- | --- | --- |
-| Identity | Yuki Tanabe | `accounts`, `sessions`, `mfa_factors`, `password_resets`, `service_clients` | `account.locked`, `account.mfa-code-requested`, `account.password-reset-requested` |
+| Identity | Yuki Tanabe | `accounts`, `sessions`, `mfa_factors`, `password_resets`, `service_clients`, `service_client_keys` | `account.locked`, `account.mfa-code-requested`, `account.password-reset-requested` |
 | Clinics | Yuki Tanabe | `clinic_groups`, `clinics`, `staff_members`, `staff_assignments` | `staff.assignment-changed` |
 | Scheduling | Rafael Monteiro | `providers`, `provider_availability`, `availability_exceptions`, `appointment_types`, `appointments`, `waitlist_entries`, `waitlist_offers` | `appointment.booked`, `.rescheduled`, `.cancelled`, `.no-show` |
 | Records | Deepa Krishnan | `patients`, `patient_clinics`, `care_team_members`, `patient_contacts`, `payers`, `insurance_policies`, `allergies`, `visits`, `visit_notes`, `attachments`, `patient_record_versions` | `patient.registered`, `visit.completed` |

@@ -207,5 +207,5 @@ Two situations change the `clinic` rule for clinicians:
 | Caller | How it proves itself | What it may do |
 | --- | --- | --- |
 | Partner systems | Signed webhook | Update the order or claim that Wardline sent them |
-| Service clients | API key, stored hashed | Only `availability:read`, `clinic:read` and the `report.*` permissions |
+| Service clients | API key, stored hashed | Only `availability:read`, `clinic:read` and the `report.*` permissions, in their own clinic group. Never a route that is for whoever is signed in |
 | Worker jobs | Run inside the system | Act as `system`, and appear that way in the audit log |
