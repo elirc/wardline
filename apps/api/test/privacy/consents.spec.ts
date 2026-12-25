@@ -378,6 +378,12 @@ describe('the current consent, as other domains ask for it', () => {
     w = await makeWorld(t);
   });
 
+  /** Lovelace, as `PatientAccess.require` would hand her over after a check. */
+  const checked = <P extends 'consent:read' | 'consent:record'>(permission: P) => ({
+    patientId: w.lovelace.id,
+    permission,
+    audit: { patientId: w.lovelace.id },
+  });
   const seed = (kind: ConsentRecord['kind'], status: ConsentRecord['status'], days: number) =>
     t.prisma.consent.create({
       data: {
@@ -415,9 +421,11 @@ describe('the current consent, as other domains ask for it', () => {
 
   it('sees a record added in the same transaction', async () => {
     const nurse = w.staff('nurse');
-    const patient = { patientId: w.lovelace.id, audit: { patientId: w.lovelace.id } };
     await db.transaction(nurse, async (tx) => {
-      const added = await consents.record(nurse, tx, patient, { kind: 'sms', status: 'given' });
+      const added = await consents.record(nurse, tx, checked('consent:record'), {
+        kind: 'sms',
+        status: 'given',
+      });
       expect(await consents.current(nurse, tx, w.lovelace.id, 'sms')).toEqual({
         given: true,
         consentId: added.id,
@@ -428,7 +436,6 @@ describe('the current consent, as other domains ask for it', () => {
   it('counts a withdrawal made on another connection since the transaction began', async () => {
     const given = await seed('sms', 'given', -1);
     const nurse = w.staff('nurse');
-    const patient = { patientId: w.lovelace.id, audit: { patientId: w.lovelace.id } };
     await db.transaction(nurse, async (tx) => {
       // The first statement fixes the moment the transaction began.
       expect(await consents.current(nurse, tx, w.lovelace.id, 'sms')).toEqual({
@@ -437,7 +444,10 @@ describe('the current consent, as other domains ask for it', () => {
       });
       await new Promise((resolve) => setTimeout(resolve, 50));
       const withdrawn = await db.transaction(nurse, (other) =>
-        consents.record(nurse, other, patient, { kind: 'sms', status: 'withdrawn' }),
+        consents.record(nurse, other, checked('consent:record'), {
+          kind: 'sms',
+          status: 'withdrawn',
+        }),
       );
       expect(withdrawn.current).toBe(true);
 
@@ -445,7 +455,7 @@ describe('the current consent, as other domains ask for it', () => {
         given: false,
         consentId: withdrawn.id,
       });
-      const { items } = await consents.list(nurse, tx, patient, { history: false });
+      const { items } = await consents.list(nurse, tx, checked('consent:read'), { history: false });
       expect(items).toMatchObject([{ id: withdrawn.id, status: 'withdrawn' }]);
     });
   });
@@ -453,9 +463,8 @@ describe('the current consent, as other domains ask for it', () => {
   it('keeps the read on record when the caller’s transaction rolls back', async () => {
     await seed('sms', 'given', -1);
     const nurse = w.staff('nurse');
-    const patient = { patientId: w.lovelace.id, audit: { patientId: w.lovelace.id } };
     const work = db.transaction(nurse, async (tx) => {
-      await consents.list(nurse, tx, patient, { history: true });
+      await consents.list(nurse, tx, checked('consent:read'), { history: true });
       throw new Error('the caller failed afterwards');
     });
     await expect(work).rejects.toThrow('the caller failed afterwards');
@@ -475,12 +484,11 @@ describe('the current consent, as other domains ask for it', () => {
 
   it('keeps every one of several records made at once, and agrees with the list on the winner', async () => {
     const nurse = w.staff('nurse');
-    const patient = { patientId: w.lovelace.id, audit: { patientId: w.lovelace.id } };
     const effectiveAt = daysFromNow(-1).toISOString();
     await Promise.all(
       Array.from({ length: 8 }, (_, index) =>
         db.transaction(nurse, (tx) =>
-          consents.record(nurse, tx, patient, {
+          consents.record(nurse, tx, checked('consent:record'), {
             kind: 'email',
             status: index % 2 ? 'given' : 'withdrawn',
             effectiveAt,
@@ -491,7 +499,9 @@ describe('the current consent, as other domains ask for it', () => {
 
     expect(await t.prisma.consent.count()).toBe(8);
     expect(await t.prisma.auditEvent.count({ where: { action: 'consent:record' } })).toBe(8);
-    const { items } = await consents.list(nurse, db.for(nurse), patient, { history: true });
+    const { items } = await consents.list(nurse, db.for(nurse), checked('consent:read'), {
+      history: true,
+    });
     const winners = items.filter((item) => item.current);
     expect(winners).toHaveLength(1);
     expect(await consents.current(nurse, db.for(nurse), w.lovelace.id, 'email')).toEqual({

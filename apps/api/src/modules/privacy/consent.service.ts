@@ -7,19 +7,10 @@ import {
   type RecordConsentRequest,
 } from '@wardline/contracts';
 import type { ConsentKind, Db } from '@wardline/db';
-import { AuditService, type AuditEntry } from '../../platform/audit';
+import { AuditService } from '../../platform/audit';
 import type { TenantContext } from '../../platform/context';
+import type { CheckedPatient } from './checked-patient';
 import { currentConsent, insertConsent, listConsents, type ConsentRow } from './consents.sql';
-
-/**
- * A patient the caller has already checked, with the permission of its own route. Privacy is
- * a foundation domain and calls nobody (docs/domain-map.md, rule 5), so the answer of
- * `PatientAccess.require` is passed in. It has this shape.
- */
-export interface CheckedPatient {
-  patientId: string;
-  audit: Pick<AuditEntry, 'patientId' | 'clinicId' | 'breakGlassGrantId'>;
-}
 
 /** Whether a patient agrees to one thing right now. */
 export interface ConsentAnswer {
@@ -64,7 +55,7 @@ export class ConsentService {
   async list(
     ctx: TenantContext,
     tx: Db,
-    patient: CheckedPatient,
+    patient: CheckedPatient<'consent:read'>,
     { history }: ConsentListQuery,
   ): Promise<ConsentListResponse> {
     const rows = await listConsents(tx, ctx.clinicGroupId, patient.patientId);
@@ -90,7 +81,7 @@ export class ConsentService {
   async record(
     ctx: TenantContext,
     tx: Db,
-    patient: CheckedPatient,
+    patient: CheckedPatient<'consent:record'>,
     request: RecordConsentRequest,
   ): Promise<ConsentRecord> {
     const { clinicGroupId, actor } = ctx;
