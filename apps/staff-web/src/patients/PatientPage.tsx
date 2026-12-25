@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import type { PatientFieldGroup, PatientRecord } from '@wardline/contracts';
-import { ApiError, ErrorNotice, Loading, Notice, PageHeader } from '@wardline/ui';
+import { ApiError, ErrorNotice, Loading, Notice, ON_REQUEST_ONLY, PageHeader } from '@wardline/ui';
 import type { ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { useCan } from '../identity/session';
-import { fetchPatient, ON_REQUEST_ONLY, patientKey, type EditableGroup } from './api';
+import { fetchPatient, patientKey, type EditableGroup } from './api';
 import {
   EDIT_PERMISSION,
   formatDate,
@@ -86,9 +86,15 @@ export function PatientPage() {
         title={nameOf(record)}
         tabTitle="Patient"
         actions={
-          can('patient.history:read') && (
-            <Link to={`/patients/${id}/history`}>History of changes</Link>
-          )
+          <>
+            {/* The ID goes along, and nothing else about the patient. */}
+            {can('appointment:book') && record.status === 'active' && (
+              <Link to={`/schedule/book?patient=${id}`}>Book an appointment</Link>
+            )}
+            {can('patient.history:read') && (
+              <Link to={`/patients/${id}/history`}>History of changes</Link>
+            )}
+          </>
         }
       />
       {notice && <Notice tone="success">{NOTICES[notice]}</Notice>}

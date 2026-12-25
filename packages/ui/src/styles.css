@@ -357,3 +357,84 @@ a {
   color: var(--wl-muted);
   text-align: left;
 }
+
+.wl-date-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  align-items: end;
+  margin: 1rem 0;
+}
+
+/* One column for each provider or day. They wrap on a narrow screen. */
+.wl-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.wl-column {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-radius);
+  background: var(--wl-surface);
+}
+
+.wl-appointments {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-appointment {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.5rem 0.625rem;
+  border-left: 4px solid var(--wl-accent);
+  background: var(--wl-page);
+}
+
+.wl-status {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* The status is always there in words. These only repeat it. */
+.wl-appointment-cancelled,
+.wl-appointment-no_show {
+  border-left-color: var(--wl-muted);
+  color: var(--wl-muted);
+}
+
+.wl-appointment-cancelled a {
+  text-decoration: line-through;
+}
+
+/* Choices that are buttons: free times, and patients found. */
+.wl-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-slot {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-radius);
+  background: var(--wl-surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The chosen one is also announced as pressed, and gets a thicker edge as well as a colour. */
+.wl-slot[aria-pressed='true'] {
+  border: 3px solid var(--wl-accent);
+  font-weight: 600;
+}
