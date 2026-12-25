@@ -1,11 +1,19 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { PatientContactKind, PatientRecordChange, PatientSex } from '@wardline/contracts';
 import { formatAtClinic } from '@wardline/time';
-import { Button, EmptyState, ErrorNotice, Loading, Notice, PageHeader } from '@wardline/ui';
+import {
+  Button,
+  EmptyState,
+  ErrorNotice,
+  Loading,
+  Notice,
+  ON_REQUEST_ONLY,
+  PageHeader,
+} from '@wardline/ui';
 import { Link, useParams } from 'react-router';
 import { useClinic } from '../identity/clinic';
 import { useSession } from '../identity/session';
-import { fetchHistory, historyKey, ON_REQUEST_ONLY } from './api';
+import { fetchHistory, historyKey } from './api';
 import { formatDate, GROUP_LABELS, languageName, SEX_LABELS } from './fields';
 
 const FIELDS: Record<string, [label: string, show?: (value: string) => string]> = {
